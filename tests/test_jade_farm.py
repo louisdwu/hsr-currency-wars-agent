@@ -173,7 +173,31 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         sm_zero = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
         _, ta_zero = sm_zero.decide(view_zero)
         self.assertTrue(sm_zero.ctx.want_restart)
-        self.assertNotEqual(ta_zero["actions"][0].get("mark"), 7)
+        # 在 environment_choice 不能直接按 Esc：先随便选一张卡片 + 确认进备战
+        self.assertEqual(ta_zero["actions"][0]["type"], "click")
+        self.assertEqual(ta_zero["actions"][0]["mark"], 4)
+        self.assertEqual(ta_zero["actions"][1]["type"], "click_text")
+        self.assertEqual(ta_zero["actions"][1]["text"], "确认")
+
+        # 进到 prepare 后才按 Esc 弹 quit_dialog
+        msg_prep = (
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 10,等级 3,经验 0/4,上场 1/3\n"
+        )
+        _, ta_prep = sm_zero.decide(parse_messages([{"role": "user", "content": msg_prep}]))
+        self.assertEqual(ta_prep["actions"][0]["type"], "key")
+        self.assertEqual(ta_prep["actions"][0]["key"], "esc")
+
+        # quit_dialog 点「放弃并结算」
+        msg_qd = (
+            "## 当前界面\n程序判断的界面类型:quit_dialog\n"
+            "## 截图标号\n1=取消;2=放弃并结算\n"
+        )
+        _, ta_qd = sm_zero.decide(parse_messages([{"role": "user", "content": msg_qd}]))
+        self.assertEqual(ta_qd["actions"][0]["type"], "click")
+        self.assertEqual(ta_qd["actions"][0]["mark"], 2)
+        self.assertFalse(sm_zero.ctx.want_restart)
+        self.assertEqual(sm_zero.ctx.restarts_used, 1)
 
         msg_bad = (
             "## 当前界面\n程序判断的界面类型:environment_choice\n"
@@ -181,8 +205,8 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         )
         sm_restart = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
         _, ta_r = sm_restart.decide(parse_messages([{"role": "user", "content": msg_bad}]))
-        self.assertEqual(ta_r["actions"][0]["type"], "key")
-        self.assertEqual(ta_r["actions"][0]["key"], "esc")
+        self.assertEqual(ta_r["actions"][0]["type"], "click")
+        self.assertEqual(ta_r["actions"][1]["text"], "确认")
         self.assertTrue(sm_restart.ctx.want_restart)
 
         sm_pause = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False, require_preferred_portal=True))

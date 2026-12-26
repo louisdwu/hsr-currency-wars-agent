@@ -82,6 +82,8 @@ KNOWN_SCREENS = frozenset((
     "mode_select",
     "mode_resume",
     "abandon_confirm",
+    "quit_dialog",
+    "tap_continue",
 ))
 
 
@@ -155,6 +157,47 @@ class JadeFarmStateMachine:
     def _pause(self, reason: str) -> dict[str, Any]:
         return {"actions": [{"type": "pause", "reason": reason}]}
 
+    def _enter_choice_to_restart(self, view: GameView, reason: str) -> dict[str, Any]:
+        """在不能直接按 Esc 退出的选择界面（如 environment_choice），先任意选一项进入备战后再按 Esc 放弃。"""
+        if not self.cfg.auto_restart:
+            return self._pause(f"未达成开局条件（{reason}），当前 auto_restart=False，已暂停待人工处理")
+        if self.ctx.restarts_used >= self.cfg.max_restarts:
+            return self._pause(f"已达最大自动重开次数 ({self.cfg.max_restarts})：{reason}")
+        self.ctx.want_restart = True
+        self.ctx.restart_reason = reason
+        if not view.choices:
+            return self._pause(f"需要进入备战后再退出重开（{reason}），但未识别到可选卡片")
+        pick = next((c for c in view.choices if c.mark is not None), view.choices[0])
+        if pick.mark is not None:
+            return {
+                "actions": [
+                    {
+                        "type": "click",
+                        "mark": pick.mark,
+                        "reason": f"暂选「{pick.title}」进入备战后再按 Esc 退出重开：{reason}",
+                    },
+                    {
+                        "type": "click_text",
+                        "text": "确认",
+                        "reason": "确认进入备战以便退出重开",
+                    },
+                ]
+            }
+        return {
+            "actions": [
+                {
+                    "type": "click_text",
+                    "text": pick.title,
+                    "reason": f"暂选「{pick.title}」进入备战后再按 Esc 退出重开：{reason}",
+                },
+                {
+                    "type": "click_text",
+                    "text": "确认",
+                    "reason": "确认进入备战以便退出重开",
+                },
+            ]
+        }
+
     def _request_restart(self, view: GameView, reason: str) -> dict[str, Any]:
         if not self.cfg.auto_restart:
             return self._pause(f"未达成开局条件（{reason}），当前 auto_restart=False，已暂停待人工处理")
@@ -162,15 +205,20 @@ class JadeFarmStateMachine:
             return self._pause(f"已达最大自动重开次数 ({self.cfg.max_restarts})：{reason}")
         self.ctx.want_restart = True
         self.ctx.restart_reason = reason
-        # 若在备战/选择等局内界面且有「放弃/结束并结算」标号，直接点；否则用 Esc 唤出菜单或提示暂停
+        # 投资环境等开局界面按 Esc 无法退出，先随便选一项进备战
+        if view.screen == "environment_choice":
+            return self._enter_choice_to_restart(view, reason)
+        # 若在备战/选择等局内界面且有「放弃/结束并结算」标号，直接点；否则按 Esc 弹「是否中断挑战」
         m_end = view.mark_of(r"(结束|放弃)并结算")
         if m_end is not None:
             return {"actions": [{"type": "click", "mark": m_end, "reason": f"触发重开：{reason}"}]}
         if view.screen == "abandon_confirm":
             return {"actions": [{"type": "click", "x": ABANDON_CONFIRM_POINT[0], "y": ABANDON_CONFIRM_POINT[1], "reason": f"确认重开：{reason}"}]}
+        if view.screen == "quit_dialog":
+            return {"actions": [{"type": "click_text", "text": "放弃并结算", "reason": f"确认放弃并结算重开：{reason}"}]}
         if view.screen == "mode_resume":
             return {"actions": [{"type": "click", "x": ABANDON_POINT[0], "y": ABANDON_POINT[1], "reason": f"放弃旧局重开：{reason}"}]}
-        return {"actions": [{"type": "key", "key": "esc", "reason": f"打开菜单放弃并结算重开：{reason}"}]}
+        return {"actions": [{"type": "key", "key": "esc", "reason": f"打开中断菜单放弃并结算重开：{reason}"}]}
 
     def _sync_facts(self, view: GameView) -> None:
         # 新局检测：节点回到 1-1 或从结算/首页进入
@@ -317,6 +365,9 @@ class JadeFarmStateMachine:
     def _handle_environment_choice(self, view: GameView) -> dict[str, Any]:
         if not view.choices:
             return self._pause("投资环境界面未识别到可选卡片，已暂停")
+        # 若上一阶段（如禁用伙伴）已决定重开，直接选一张进备战后再按 Esc 退出
+        if self.ctx.want_restart:
+            return self._enter_choice_to_restart(view, self.ctx.restart_reason or "已标记重开")
         scored = sorted(view.choices, key=self._score_portal, reverse=True)
         best = scored[0]
         best_score = self._score_portal(best)
@@ -651,6 +702,18 @@ class JadeFarmStateMachine:
         return {"actions": [{"type": "click", "x": BLACK_MARKET_CLOSE[0], "y": BLACK_MARKET_CLOSE[1], "reason": "暂不需要黑市，返回备战"}]}
 
     def _handle_default_click(self, view: GameView) -> dict[str, Any]:
+        if view.screen == "quit_dialog":
+            if self.ctx.want_restart and self.cfg.auto_restart:
+                m_quit = view.mark_of(r"(放弃|结束)并结算")
+                self.ctx.restarts_used += 1
+                reason = self.ctx.restart_reason or "主动重开"
+                self.ctx.reset_run(keep_restarts=True)
+                if m_quit is not None:
+                    return {"actions": [{"type": "click", "mark": m_quit, "reason": f"确认放弃并结算重开：{reason}"}]}
+                return {"actions": [{"type": "click_text", "text": "放弃并结算", "reason": f"确认放弃并结算重开：{reason}"}]}
+            return {"actions": [{"type": "key", "key": "escape", "reason": "关掉中断确认框"}]}
+        if view.screen == "tap_continue":
+            return {"actions": [{"type": "click_text", "text": "点击空白处继续", "reason": "继续过场"}]}
         if view.screen == "difficulty":
             m_start = view.mark_of(r"开始对局")
             if m_start is not None:
@@ -721,6 +784,14 @@ class JadeFarmStateMachine:
             banned = self._check_banned(view)
             if banned:
                 return "act", self._wrap_decision(view, self._request_restart(view, banned))
+
+        # 已标记重开且已进入备战阶段 -> 直接按 Esc 唤出「是否中断挑战」对话框
+        if self.ctx.want_restart and view.screen == "prepare":
+            return "act", self._wrap_decision(view, self._request_restart(view, self.ctx.restart_reason or "主动重开"))
+
+        # 回到首页/模式页/难度页时清理上一次重开标志
+        if view.screen in ("home", "mode_select", "difficulty") and self.ctx.want_restart:
+            self.ctx.reset_run(keep_restarts=True)
 
         phase = self._update_phase(view)
 

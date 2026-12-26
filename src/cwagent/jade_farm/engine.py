@@ -69,3 +69,20 @@ def decide(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = 
         view = parse_messages(messages)
         tool_name, tool_args = machine.decide(view)
         return tool_name, tool_args
+
+
+def wants_abandon() -> bool:
+    """供 orchestrator/loop.py 在 quit_dialog 时查询：当前是否是 jade_farm 主动发起的重开。"""
+    with _LOCK:
+        if _MACHINE is None:
+            return False
+        return bool(_MACHINE.ctx.want_restart and _MACHINE.cfg.auto_restart)
+
+
+def mark_abandoned() -> None:
+    """loop.py 在 quit_dialog 点击「放弃并结算」后调用，递增重开计数并清空本局状态。"""
+    with _LOCK:
+        if _MACHINE is None:
+            return
+        _MACHINE.ctx.restarts_used += 1
+        _MACHINE.ctx.reset_run(keep_restarts=True)

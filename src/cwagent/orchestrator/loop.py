@@ -2013,6 +2013,15 @@ class Runner:
                     return [Action(type="click", x=0.5, y=0.832, reason=f"{record['note']}的{button}按钮漏读,按实测位置点击")]
                 return [Action(type="pause", reason="无法确认结算后续页面,保留当前页面")]
             case "quit_dialog":
+                # jade_farm 主动重开时直接点「放弃并结算」；其余情况按误按 Esc 关掉
+                from ..jade_farm.engine import mark_abandoned, wants_abandon
+                if wants_abandon():
+                    btn = find(boxes, ABANDON)
+                    record["note"] = "jade_farm 主动重开:点击放弃并结算"
+                    mark_abandoned()
+                    if btn is not None:
+                        return [Action(type="click", x=float(btn.x), y=float(btn.y), reason=record["note"])]
+                    return [Action(type="click_text", text="放弃并结算", reason=record["note"])]
                 # 误按 Esc 弹出的中断确认:两个按钮都会离开对局,再按一次 Esc 关掉(2026-11-14 记录里这样关掉过)
                 self._quits += 1
                 if self._quits > 3:

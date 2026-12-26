@@ -386,50 +386,59 @@ def _extract_entry_descs(text: str, prefix: str) -> list[tuple[str, str]]:
 
 
 def _parse_supply_choices(latest_text: str, full_text: str, view: GameView) -> None:
-    """解析补给阶段 `## 补给包` 组列表（兼容同回合后续轮次省略重复行的情况）。"""
-    source = latest_text
-    if "## 补给包" not in source and "## 补给包" in full_text:
-        pos = full_text.rfind("## 补给包")
-        source = full_text[pos:]
-    elif "## 补给包" in source:
-        pos = source.rfind("## 补给包")
-        source = source[pos:]
-    else:
-        return
-
-    body = source.split("\n## ", 1)[0]
+    """解析补给阶段 `## 补给包` 组列表（兼容同回合后续轮次保留标题但省略重复组行的情况）。"""
     pat = re.compile(
         r"^\s*[-•*]\s*(\d+)\s*组\s*([^+(（\n\[]+?)"
         r"(?:\(([^()]*)\))?(?:\[试用\])?\s*\+\s*(.+?)"
         r"(?:\s*\((0?\.\d+)\s*,\s*(0?\.\d+)\))?\s*$"
     )
-    for line in body.splitlines():
-        m = pat.match(line)
-        if not m:
-            continue
-        role = m.group(2).strip()
-        if not role or role == "角色没认出":
-            continue
-        traits = (m.group(3) or "").strip()
-        equip = (m.group(4) or "").strip()
-        x = float(m.group(5)) if m.group(5) else None
-        y = float(m.group(6)) if m.group(6) else None
-        mark = None
-        for idx, label in view.marks.items():
-            if norm_name(label) == norm_name(role):
-                mark = idx
-                break
-        desc_parts = [p for p in (traits, equip) if p and p != "装备没认出"]
-        view.choices.append(
-            ChoiceCard(
-                title=role,
-                desc=" + ".join(desc_parts),
-                mark=mark,
-                x=x,
-                y=y,
-                raw=line.strip(),
+
+    def _extract_from(block: str) -> list[ChoiceCard]:
+        found: list[ChoiceCard] = []
+        body = block.split("\n## ", 1)[0]
+        for line in body.splitlines():
+            m = pat.match(line)
+            if not m:
+                continue
+            role = m.group(2).strip()
+            if not role or role == "角色没认出":
+                continue
+            traits = (m.group(3) or "").strip()
+            equip = (m.group(4) or "").strip()
+            x = float(m.group(5)) if m.group(5) else None
+            y = float(m.group(6)) if m.group(6) else None
+            mark = None
+            for idx, label in view.marks.items():
+                if norm_name(label) == norm_name(role):
+                    mark = idx
+                    break
+            desc_parts = [p for p in (traits, equip) if p and p != "装备没认出"]
+            found.append(
+                ChoiceCard(
+                    title=role,
+                    desc=" + ".join(desc_parts),
+                    mark=mark,
+                    x=x,
+                    y=y,
+                    raw=line.strip(),
+                )
             )
-        )
+        return found
+
+    if "## 补给包" in latest_text:
+        cards = _extract_from(latest_text[latest_text.rfind("## 补给包"):])
+        if cards:
+            view.choices.extend(cards)
+            return
+
+    # 后续轮次仅保留 `## 补给包` 标题、省略了组行时，从 full_text 由后往前找最近一个非空补给包段落
+    if "## 补给包" in full_text:
+        parts = full_text.split("## 补给包")
+        for chunk in reversed(parts[1:]):
+            cards = _extract_from("## 补给包" + chunk)
+            if cards:
+                view.choices.extend(cards)
+                return
 
 
 def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:

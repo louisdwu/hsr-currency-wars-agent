@@ -1229,8 +1229,11 @@ class JadeFarmStateMachine:
                 continue
 
             n = norm_name(u.name)
-            # 社交光环到手后保护全部千星商会成员（用于持续滚雪球追 3 星）
-            if self.ctx.social_acquired and n in astro_names:
+            # 社交光环到手后保护全部千星商会成员；光环前在非 REROLL_START 且备战席未满（<7）时同样保护，避免刚买即卖损耗经济
+            if n in astro_names and (
+                self.ctx.social_acquired
+                or (phase != JadePhase.REROLL_START and len(bench_units) < 7)
+            ):
                 continue
             if in_loop:
                 # 后半程保留千星商会与欢愉卡用于凑 3 星；其他高星套利卡允许出售换钱

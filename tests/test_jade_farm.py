@@ -2014,6 +2014,46 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(sm.ctx.specialist_period, 7)
         self.assertEqual(sm.ctx.phase, JadePhase.ROLL_JADE_3STAR)
 
+    def test_plan_sell_protects_astropolis_bench_before_social_spotlight(self) -> None:
+        # 20261226-164259 1-3 回放：刚买了真珠/托帕&账账，水鸟上场满人口后不能把它们当无用卡卖掉
+        msg = (
+            "## 整局已知事实\n"
+            "- 投资环境 光环采购:主角光环刷新只需1金币。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-3,小队生命 90,金币 12,等级 4,经验 0/6,上场 4/4\n"
+            "- 前台:1号 那刻夏 1星(1费、前台);2号 飞霄 1星(3费、前台);3号 丹恒 1星(1费、前台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "- 备战席:1号 真珠 1星(1费、后台);2号 托帕&账账 1星(1费、前后台);3号 云璃 1星(1费、前台)\n"
+            "商店(刷新2金币):1号 白露(1金币);2号(空)\n"
+        )
+        sm = JadeFarmStateMachine()
+        view = parse_messages([{"role": "user", "content": msg}])
+        self.assertEqual(sm._update_phase(view), JadePhase.TRANSITION)
+        self.assertFalse(sm.ctx.social_acquired)
+        sells = sm._plan_sell_useless_bench(view, JadePhase.TRANSITION)
+        self.assertEqual([a["index"] for a in sells], [3])
+        self.assertIn("云璃", sells[0]["reason"])
+
+        # 只剩真珠与托帕&账账且备战席 < 7 时：不出卖千星成员
+        msg_astro_only = msg.replace(";3号 云璃 1星(1费、前台)", "")
+        view_astro_only = parse_messages([{"role": "user", "content": msg_astro_only}])
+        self.assertEqual(sm._plan_sell_useless_bench(view_astro_only, JadePhase.TRANSITION), [])
+
+        # REROLL_START 阶段不额外保护千星成员（但正常流程里该阶段也不会买）
+        sells_reroll = sm._plan_sell_useless_bench(view_astro_only, JadePhase.REROLL_START)
+        self.assertEqual(len(sells_reroll), 2)
+
+        # 备战席 >= 7 且尚未拿到社交光环时允许出售腾格
+        msg_packed = msg.replace(
+            "- 备战席:1号 真珠 1星(1费、后台);2号 托帕&账账 1星(1费、前后台);3号 云璃 1星(1费、前台)",
+            "- 备战席:1号 真珠 1星(1费、后台);2号 托帕&账账 1星(1费、前后台);"
+            "3号 那刻夏 1星(1费、前台);4号 那刻夏 1星(1费、前台);5号 那刻夏 1星(1费、前台);"
+            "6号 那刻夏 1星(1费、前台);7号 那刻夏 1星(1费、前台)",
+        )
+        view_packed = parse_messages([{"role": "user", "content": msg_packed}])
+        sells_packed = sm._plan_sell_useless_bench(view_packed, JadePhase.TRANSITION)
+        self.assertEqual({a["index"] for a in sells_packed}, {1, 2})
+
 
 if __name__ == "__main__":
     unittest.main()

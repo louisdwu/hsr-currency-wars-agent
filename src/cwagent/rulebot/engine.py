@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterable
 
 import os
 from pathlib import Path
@@ -62,6 +62,8 @@ _SUPPLY_TRIED_LABELS: set[str] = set()
 _SPOTLIGHT_REFRESH_USED: int = 0
 _LAST_SCREEN: str = ""
 _DECIDE_LOCK = threading.RLock()
+# 外部引擎（如 jade_farm）在 G1 战力阶段声明的禁止出售角色（规范化角色名）
+_EXTRA_PROTECTED: set[str] = set()
 _ACTIVE_WIN_RATE_FIRST: bool = False
 _BOUGHT_DOT_ROLES: set[str] = set()
 _SOLD_RAIL_ROLES: set[str] = set()
@@ -645,6 +647,12 @@ def _find_cwagent_site() -> str | None:
 
 def _norm_role_name(name: str) -> str:
     return re.sub(r"[·•・]", "·", name.strip())
+
+
+def set_extra_protected(names: Iterable[str]) -> None:
+    """设置/清空 G1 阶段额外保护角色，避免被规则引擎当杂卡卖掉。"""
+    _EXTRA_PROTECTED.clear()
+    _EXTRA_PROTECTED.update(_norm_role_name(n) for n in names)
 
 
 def _is_fixed_unit(name: str) -> bool:
@@ -3438,7 +3446,7 @@ def _decide_prepare(state: GameState) -> dict[str, Any]:
                 "summary": "查看装备箱选项。",
             }
         bench_chars = [s for s in state.board["bench"] if not s.empty and not s.is_item and s.name]
-        sellable = [c for c in bench_chars if c.name != "认不出"]
+        sellable = [c for c in bench_chars if c.name != "认不出" and _norm_role_name(c.name) not in _EXTRA_PROTECTED]
         if sellable:
             victim = min(sellable, key=lambda c: (_g1_prio(c.name), c.stars, c.cost, c.index))
             return {
@@ -3714,6 +3722,8 @@ def _decide_prepare(state: GameState) -> dict[str, Any]:
 
         sell_cands: list[UnitSlot] = []
         for c in remain_bench:
+            if _norm_role_name(c.name) in _EXTRA_PROTECTED:
+                continue
             if c.index in protected_idxs or c.index == rail_protect_idx or c.index == sustain_protect_idx:
                 continue
             if c.name == "刃" and c.cost == 4 and "刃" in protected_dot_bases:

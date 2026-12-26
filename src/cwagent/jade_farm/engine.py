@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import JadeFarmConfig, load_config
-from .knowledge import is_jade, is_water_bird
+from .knowledge import JADE, WATER_BIRD, is_five_cost_role, is_jade, is_water_bird
 from .parser import GameView, parse_messages
 from .state_machine import JadeFarmStateMachine, JadePhase
 
@@ -499,14 +499,61 @@ def reset_machine(cfg: JadeFarmConfig | None = None) -> JadeFarmStateMachine:
         return _MACHINE
 
 
+def _should_delegate_g1(machine: JadeFarmStateMachine, view: GameView) -> bool:
+    return machine.should_delegate_g1(view)
+
+
+def _g1_decide(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    view: GameView,
+) -> tuple[str, dict[str, Any]]:
+    """调用内置 G1 攻略引擎打战力/经济，并兜底保护水鸟、翡翠与 5 费锚点不被误卖。"""
+    from ..rulebot import engine as rulebot_engine
+
+    rulebot_engine.set_extra_protected((WATER_BIRD, JADE))
+    tool_name, tool_args = rulebot_engine.decide(messages, tools)
+    protected = {
+        (u.zone, u.index)
+        for u in view.all_units()
+        if is_water_bird(u.name) or is_jade(u.name) or is_five_cost_role(u.name, u.cost)
+    }
+    actions = [
+        a for a in (tool_args.get("actions") or [])
+        if isinstance(a, dict)
+        and not (a.get("type") == "sell" and (a.get("zone"), a.get("index")) in protected)
+    ]
+    if not actions:
+        actions = [{"type": "ready", "reason": "G1 阶段保护核心卡，跳过出售动作"}]
+    return tool_name, {**tool_args, "actions": actions}
+
+
+def _decide_with_machine(
+    machine: JadeFarmStateMachine,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    view: GameView,
+) -> tuple[str, dict[str, Any]]:
+    machine.observe(view)
+    if _should_delegate_g1(machine, view):
+        try:
+            return _g1_decide(messages, tools, view)
+        except Exception:
+            pass
+    else:
+        from ..rulebot import engine as rulebot_engine
+
+        if rulebot_engine._EXTRA_PROTECTED:
+            rulebot_engine.set_extra_protected(())
+    return machine.decide(view)
+
+
 def decide(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> tuple[str, dict[str, Any]]:
     """与 cwagent.rulebot.engine.decide 签名一致：返回 (tool_name, tool_args)。"""
-    _ = tools
     with _LOCK:
         machine = get_machine()
         view = parse_messages(messages)
-        tool_name, tool_args = machine.decide(view)
-        return tool_name, tool_args
+        return _decide_with_machine(machine, messages, tools, view)
 
 
 def decide_and_log(
@@ -514,13 +561,12 @@ def decide_and_log(
     tools: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any], float]:
     """执行一次决策并写入按局 JSONL 日志，返回 (tool_name, tool_args, elapsed_s)。"""
-    _ = tools
     with _LOCK:
         started = time.monotonic()
         machine = get_machine()
         seq_before = machine.ctx.run_seq
         view = parse_messages(messages)
-        tool_name, tool_args = machine.decide(view)
+        tool_name, tool_args = _decide_with_machine(machine, messages, tools, view)
         elapsed_s = round(time.monotonic() - started, 4)
         _LOGGER.record_decision(
             cfg=machine.cfg,

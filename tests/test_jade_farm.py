@@ -2220,7 +2220,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "- 备战席:1号 真珠 1星(1费、后台);2号 托帕&账账 1星(1费、前后台);3号 云璃 1星(1费、前台)\n"
             "商店(刷新2金币):1号 白露(1金币);2号(空)\n"
         )
-        sm = JadeFarmStateMachine()
+        sm = JadeFarmStateMachine(JadeFarmConfig(enable_g1_combat=False))
         view = parse_messages([{"role": "user", "content": msg}])
         self.assertEqual(sm._update_phase(view), JadePhase.TRANSITION)
         self.assertFalse(sm.ctx.social_acquired)
@@ -2771,6 +2771,122 @@ class JadeFarmStateMachineTests(unittest.TestCase):
              "## 当前界面\n程序判断的界面类型:tea_break\n## 截图标号\n2=返回备战界面;5=幕后茶歇\n"},
         ]))
         self.assertEqual(out5["actions"][0]["mark"], 2)  # 返回备战继续对局
+
+
+class JadeFarmG1CombatTests(unittest.TestCase):
+    """先好开局+水鸟，再用 G1 攻略打到 2-9 首领前才凹社交光环。"""
+
+    def test_g1_combat_phase_until_second_boss_spotlight(self) -> None:
+        cfg = JadeFarmConfig()
+        self.assertTrue(cfg.enable_g1_combat)
+        self.assertEqual(cfg.social_spotlight_start_node, "2-9")
+        self.assertEqual(cfg.max_spotlight_rerolls_plane2, 50)
+
+        base = (
+            "## 整局已知事实\n- 投资环境 提前登场:开局免费刷新。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 {node},小队生命 80,金币 40,等级 6,上场 5/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "- 备战席:1号(空)\n商店(刷新2金币):1号 白露(1金币)\n"
+        )
+        sm = JadeFarmStateMachine()
+        for node in ("1-4", "1-9", "2-1", "2-8"):
+            view = parse_messages([{"role": "user", "content": base.format(node=node)}])
+            self.assertEqual(sm._update_phase(view), JadePhase.G1_COMBAT, node)
+        v_29 = parse_messages([{"role": "user", "content": base.format(node="2-9")}])
+        self.assertEqual(sm._update_phase(v_29), JadePhase.FIND_WATER_BIRD_SPOTLIGHT)
+
+        # 尚未拿到水鸟时不进入 G1 阶段
+        sm_no_wb = JadeFarmStateMachine()
+        v_no_wb = parse_messages([{"role": "user", "content": base.format(node="1-8").replace("知更鸟•晴歌", "白露")}])
+        self.assertEqual(sm_no_wb._update_phase(v_no_wb), JadePhase.TRANSITION)
+
+        # 拿到社交光环后按既有逻辑进入滚雪球/刷翡翠阶段
+        sm_soc = JadeFarmStateMachine()
+        v_soc = parse_messages([{"role": "user", "content": (
+            "## 整局已知事实\n- 投资环境 提前登场:开局免费刷新。\n"
+            "- 主角光环: 社交达人 → 知更鸟•晴歌\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 2-9,小队生命 60,金币 40,等级 7,上场 6/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+        )}])
+        sm_soc._sync_facts(v_soc)
+        self.assertTrue(sm_soc.ctx.social_acquired)
+        self.assertEqual(sm_soc._update_phase(v_soc), JadePhase.SURVIVE_FOR_5_COST)
+
+    def test_plane2_spotlight_rerolls_for_social_aura(self) -> None:
+        msg = (
+            "## 整局已知事实\n- 投资环境 光环采购:主角光环刷新只需1金币。\n"
+            "## 当前界面\n程序判断的界面类型:spotlight_choice\n"
+            "节点 2-9,小队生命 60,金币 30,等级 7,上场 6/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "## 截图标号\n14=刷新;17=刷新\n"
+            "1. 猛攻:伤害提高。\n2. 坚韧:护盾提高。\n"
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(max_spotlight_rerolls_plane2=3))
+        view = parse_messages([{"role": "user", "content": msg}])
+        self.assertEqual(view.plane, 2)
+        for _ in range(3):
+            _, out = sm.decide(view)
+            self.assertEqual(out["actions"][0]["type"], "click")
+            self.assertIn("刷新光环卡", out["actions"][0]["reason"])
+            self.assertFalse(sm.ctx.want_restart)
+        _, out_over = sm.decide(view)
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertAlmostEqual(out_over["actions"][0]["x"], 0.922)
+
+    def test_g1_engine_delegation_and_protected_sells(self) -> None:
+        from cwagent.rulebot import engine as rulebot_engine
+
+        msg_prepare = (
+            "## 整局已知事实\n- 投资环境 提前登场:开局免费刷新。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-8,小队生命 80,金币 40,等级 6,上场 6/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "- 备战席:1号 云璃 1星(1费、前台);2号 翡翠 1星(5费、后台)\n"
+            "商店(刷新2金币):1号 白露(1金币)\n"
+        )
+        view = parse_messages([{"role": "user", "content": msg_prepare}])
+        sm = JadeFarmStateMachine()
+        self.assertEqual(sm.observe(view), JadePhase.G1_COMBAT)
+        self.assertTrue(engine._should_delegate_g1(sm, view))
+
+        with mock.patch.object(rulebot_engine, "decide", return_value=("act", {
+            "analysis": "G1 战力决策",
+            "actions": [
+                {"type": "sell", "zone": "bench", "index": 1, "reason": "出售杂卡"},
+                {"type": "sell", "zone": "bench", "index": 2, "reason": "误卖翡翠"},
+                {"type": "sell", "zone": "back", "index": 1, "reason": "误卖水鸟"},
+                {"type": "buy", "slot": 1, "reason": "购入 G1 角色"},
+            ],
+        })) as rb:
+            _, out = engine._decide_with_machine(sm, [{"role": "user", "content": msg_prepare}], [], view)
+        self.assertEqual(rb.call_count, 1)
+        self.assertEqual(out["analysis"], "G1 战力决策")
+        self.assertIn("知更鸟·晴歌", rulebot_engine._EXTRA_PROTECTED)
+        self.assertIn("翡翠", rulebot_engine._EXTRA_PROTECTED)
+        sells = [a for a in out["actions"] if a["type"] == "sell"]
+        self.assertEqual([(a["zone"], a["index"]) for a in sells], [("bench", 1)])
+        self.assertIn("buy", [a["type"] for a in out["actions"]])
+
+        # 幕后茶歇与 2-9 光环刷新仍由 jade_farm 自己处理，不交棒
+        msg_tea = msg_prepare.replace("程序判断的界面类型:prepare", "程序判断的界面类型:tea_break")
+        v_tea = parse_messages([{"role": "user", "content": msg_tea}])
+        self.assertFalse(engine._should_delegate_g1(sm, v_tea))
+        # 遇到禁用词条时仍由 jade_farm 触发重开，不交棒
+        msg_banned = msg_prepare + "- 敌人词条: 融资危机\n"
+        v_banned = parse_messages([{"role": "user", "content": msg_banned}])
+        self.assertFalse(engine._should_delegate_g1(sm, v_banned))
+
+        v_29 = parse_messages([{"role": "user", "content": msg_prepare.replace("节点 1-8", "节点 2-9")}])
+        self.assertEqual(sm.observe(v_29), JadePhase.FIND_WATER_BIRD_SPOTLIGHT)
+        self.assertFalse(engine._should_delegate_g1(sm, v_29))
+        engine._decide_with_machine(sm, [{"role": "user", "content": msg_prepare.replace("节点 1-8", "节点 2-9")}], [], v_29)
+        self.assertEqual(rulebot_engine._EXTRA_PROTECTED, set())
 
 
 if __name__ == "__main__":

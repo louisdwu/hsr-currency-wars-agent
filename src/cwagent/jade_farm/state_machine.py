@@ -1,13 +1,14 @@
 """三星翡翠速刷核心状态机。
 
-7 阶段流转（光环优先 + 千星滚动漏斗）：
+8 阶段流转（G1 战力过渡 + 二位面首领前凹社交光环 + 千星滚动漏斗）：
 1. REROLL_START：开局挑选光环/千星/高经济投资环境，检查禁用奇遇伙伴/词条；不满足且 auto_restart=True 时放弃重开。
 2. TRANSITION：选定开局环境后立即开启侦察，极简过渡保经济，提前购入千星成员与知更鸟•晴歌，1-4 起主动刷水鸟。
-3. FIND_WATER_BIRD_SPOTLIGHT：给知更鸟•晴歌（绝非同谐鸟知更鸟）重投入凹社交达人/社交大师光环（光环采购下提升上限）。
-4. SURVIVE_FOR_5_COST：拿到社交光环后（无论是否有采购专员）保持水鸟上场，囤千星成员、升 6/7 级、刷新滚雪球找翡翠与 5 费。
-5. ROLL_JADE_3STAR：采购专员 + 社交光环 + 5 费锚点齐备！锚点放备战席 1 号位，锁保护水鸟与翡翠，对轴刷新直达 3 星翡翠。
-6. MONEY_LOOP：3 星翡翠后接入 MoneyLoopPlanner（黑市投影仪 + 阿哈 + 6 千星倒转刷钱）。
-7. SIXTEEN_TRAITS：资金充足后接入 SixteenTraitsPlanner（财富宝钻 + 星徽/熔炉凑 16 羁绊）。
+3. G1_COMBAT：拿到好开局与水鸟后，交给内置 G1 规则引擎打战力与经济（幕后茶歇仍一律回血），稳血推进到第二位面首领前。
+4. FIND_WATER_BIRD_SPOTLIGHT：到 2-9 首领前的主角光环界面才给知更鸟•晴歌（绝非同谐鸟知更鸟）重投入凹社交达人/社交大师光环。
+5. SURVIVE_FOR_5_COST：拿到社交光环后（无论是否有采购专员）保持水鸟上场，囤千星成员、升 6/7 级、刷新滚雪球找翡翠与 5 费。
+6. ROLL_JADE_3STAR：采购专员 + 社交光环 + 5 费锚点齐备！锚点放备战席 1 号位，锁保护水鸟与翡翠，对轴刷新直达 3 星翡翠。
+7. MONEY_LOOP：3 星翡翠后接入 MoneyLoopPlanner（黑市投影仪 + 阿哈 + 6 千星倒转刷钱）。
+8. SIXTEEN_TRAITS：资金充足后接入 SixteenTraitsPlanner（财富宝钻 + 星徽/熔炉凑 16 羁绊）。
 """
 
 from __future__ import annotations
@@ -89,10 +90,14 @@ KNOWN_SCREENS = frozenset((
     "tap_continue",
 ))
 
+# G1 战力阶段交棒给内置 G1 规则引擎的界面；茶歇回血、重开等安全流程仍由 jade_farm 处理
+G1_DELEGATE_SCREENS = frozenset(("prepare", "supply", "encounter_choice", "spotlight_choice"))
+
 
 class JadePhase(str, Enum):
     REROLL_START = "reroll_start"
     TRANSITION = "transition"
+    G1_COMBAT = "g1_combat"
     FIND_WATER_BIRD_SPOTLIGHT = "find_water_bird_spotlight"
     SURVIVE_FOR_5_COST = "survive_for_5_cost"
     ROLL_JADE_3STAR = "roll_jade_3star"
@@ -369,17 +374,31 @@ class JadeFarmStateMachine:
                 self.ctx.phase = JadePhase.MONEY_LOOP
             return self.ctx.phase
 
-        if self.ctx.specialist_acquired and self.ctx.social_acquired:
-            anchor = self._find_five_cost_anchor(view)
-            if anchor is not None:
+        if self.ctx.social_acquired:
+            # 社交光环已到手：直接进入千星收集/升级/刷新滚雪球循环（拿到采购专员+5费锚点后无缝升级为 ROLL_JADE_3STAR）
+            if self.ctx.specialist_acquired and self._find_five_cost_anchor(view) is not None:
                 self.ctx.phase = JadePhase.ROLL_JADE_3STAR
             else:
                 self.ctx.phase = JadePhase.SURVIVE_FOR_5_COST
             return self.ctx.phase
 
-        if self.ctx.social_acquired and not self.ctx.specialist_acquired:
-            # 社交光环已到手：直接进入千星收集/升级/刷新滚雪球循环（拿到采购专员+5费锚点后无缝升级为 ROLL_JADE_3STAR）
-            self.ctx.phase = JadePhase.SURVIVE_FOR_5_COST
+        # 先拿好开局和水鸟，用 G1 攻略打到二位面首领前，再凹社交光环
+        eff_node = view.node or self.ctx.last_node
+        nk = _node_key(eff_node)
+        start_nk = _node_key(self.cfg.social_spotlight_start_node)
+        wb_owned = any(is_water_bird(u.name) for u in view.all_units())
+        if start_nk != (0, 0) and nk >= start_nk and wb_owned:
+            self.ctx.phase = JadePhase.FIND_WATER_BIRD_SPOTLIGHT
+            return self.ctx.phase
+        if (
+            self.cfg.enable_g1_combat
+            and wb_owned
+            and nk != (0, 0)
+            and start_nk != (0, 0)
+            and nk < start_nk
+            and view.portal
+        ):
+            self.ctx.phase = JadePhase.G1_COMBAT
             return self.ctx.phase
 
         if self.ctx.specialist_acquired and not self.ctx.social_acquired:
@@ -387,7 +406,6 @@ class JadeFarmStateMachine:
             return self.ctx.phase
 
         # 还没选定开局环境且仍在 1-1 时留在 REROLL_START；选定环境后立即转入 TRANSITION 恢复侦察
-        eff_node = view.node or self.ctx.last_node
         if not view.portal and eff_node in ("", "1-1"):
             self.ctx.phase = JadePhase.REROLL_START
         else:
@@ -614,11 +632,19 @@ class JadeFarmStateMachine:
                 break
 
         if not has_social_card:
-            # 还在 1 位面且还有预算 → 刷新光环卡（光环采购下提升上限到至少 50 次）
+            # 到 2-9 首领前（或已进入 2 位面）才重投入凹社交光环；此前由 G1 阶段选战力光环
+            start_nk = _node_key(self.cfg.social_spotlight_start_node)
+            cur_nk = _node_key(view.node or self.ctx.last_node)
+            at_social_node = (start_nk != (0, 0) and cur_nk >= start_nk) or view.plane >= 2
+            allow_reroll = at_social_node or view.plane == 1
             max_rerolls = (
-                max(self.cfg.max_spotlight_rerolls_plane1, 50)
-                if "光环采购" in view.portal
-                else self.cfg.max_spotlight_rerolls_plane1
+                self.cfg.max_spotlight_rerolls_plane2
+                if at_social_node
+                else (
+                    max(self.cfg.max_spotlight_rerolls_plane1, 50)
+                    if "光环采购" in view.portal
+                    else self.cfg.max_spotlight_rerolls_plane1
+                )
             )
             has_refresh_left = view.spotlight_refresh_left is None or view.spotlight_refresh_left > 0
             rf_cost = view.spotlight_refresh_cost if view.spotlight_refresh_cost is not None else 1
@@ -628,7 +654,7 @@ class JadeFarmStateMachine:
                 else None
             )
             within_budget = budget_left is None or budget_left >= rf_cost
-            if has_refresh_left and within_budget and view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
+            if has_refresh_left and within_budget and allow_reroll and self.ctx.spotlight_rerolls_used < max_rerolls:
                 if view.gold is None or view.gold >= rf_cost:
                     self.ctx.spotlight_rerolls_used += 1
                     self.ctx.spotlight_gold_spent += rf_cost
@@ -1143,7 +1169,10 @@ class JadeFarmStateMachine:
         return max(0, target - steps_left * 10)
 
     def _prepare_general(self, view: GameView, phase: JadePhase) -> dict[str, Any]:
-        """过渡 / 找水鸟 / 等 5 费 / 后半程通用备战决策。"""
+        """过渡 / G1 战力 / 找水鸟 / 等 5 费 / 后半程通用备战决策。"""
+        if phase == JadePhase.G1_COMBAT:
+            return {"actions": [{"type": "ready", "reason": "[g1_combat] 由 G1 攻略引擎接管战力与经济"}]}
+
         # 超过指定节点还没有采购专员（且未达成 3 星翡翠）→ 按开关自动重开（兜底）
         if (
             not self.ctx.specialist_acquired
@@ -1655,6 +1684,24 @@ class JadeFarmStateMachine:
         summary = "；".join(str(a.get("reason") or a.get("type") or "") for a in actions[:3] if isinstance(a, dict))
         analysis = f"[jade_farm:{self.ctx.phase.value}|{view.screen or 'unknown'}] {summary or '执行下一步操作'}"
         return {"analysis": analysis, **res}
+
+    def observe(self, view: GameView) -> JadePhase:
+        """只同步整局事实与阶段，不生成动作（供 G1 阶段交棒给规则引擎前使用）。"""
+        self._sync_facts(view)
+        return self._update_phase(view)
+
+    def should_delegate_g1(self, view: GameView) -> bool:
+        """G1 战力阶段是否交由内置 G1 规则引擎决策（禁用条件与重开流程仍由本状态机处理）。"""
+        if not (
+            self.cfg.enable_g1_combat
+            and self.ctx.phase == JadePhase.G1_COMBAT
+            and not self.ctx.want_restart
+            and view.screen in G1_DELEGATE_SCREENS
+        ):
+            return False
+        if (not self.ctx.specialist_acquired or view.plane == 1) and self._check_banned(view):
+            return False
+        return True
 
     def decide(self, view: GameView) -> tuple[str, dict[str, Any]]:
         self._sync_facts(view)

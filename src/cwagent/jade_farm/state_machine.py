@@ -574,8 +574,9 @@ class JadeFarmStateMachine:
                 else self.cfg.max_spotlight_rerolls_plane1
             )
             has_refresh_left = view.spotlight_refresh_left is None or view.spotlight_refresh_left > 0
+            rf_cost = view.spotlight_refresh_cost if view.spotlight_refresh_cost is not None else 1
             if has_refresh_left and view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
-                if view.gold is None or view.gold >= 1:
+                if view.gold is None or view.gold >= rf_cost:
                     self.ctx.spotlight_rerolls_used += 1
                     pick_left = self.ctx.spotlight_rerolls_used % 2 == 1
                     reason = f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used}/{max_rerolls})"
@@ -587,11 +588,12 @@ class JadeFarmStateMachine:
                         return {"actions": [{"type": "click", "mark": rf_mark, "reason": reason}]}
                     rf_xy = SPOTLIGHT_REFRESH_LEFT if pick_left else SPOTLIGHT_REFRESH_RIGHT
                     return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": reason}]}
-            exhausted_msg = (
-                "光环卡刷新次数已耗尽且未刷出社交达人/社交大师"
-                if view.spotlight_refresh_left is not None and view.spotlight_refresh_left <= 0
-                else "光环卡未刷出社交达人/社交大师"
-            )
+            if not has_refresh_left:
+                exhausted_msg = "光环卡刷新次数已耗尽且未刷出社交达人/社交大师"
+            elif view.gold is not None and view.gold < rf_cost:
+                exhausted_msg = f"金币不足以刷新光环卡（需 {rf_cost} 金，当前 {view.gold} 金）且未刷出社交达人/社交大师"
+            else:
+                exhausted_msg = "光环卡未刷出社交达人/社交大师"
             if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
                 return self._return_spotlight_to_restart(exhausted_msg)
             return self._pause(f"{exhausted_msg}（已刷 {self.ctx.spotlight_rerolls_used} 次），请人工选择或等二位面重选")
@@ -1600,6 +1602,20 @@ class JadeFarmStateMachine:
             and actions[0].get("type") == "click"
         ):
             sig = f"{view.screen}:{norm_actions}:rf={tuple(view.strategy_refresh_marks)}"
+        elif (
+            view.screen == "spotlight_choice"
+            and len(actions) == 1
+            and actions[0].get("type") == "click"
+            and not (
+                actions[0].get("x") == SPOTLIGHT_RETURN_PREPARE[0]
+                and actions[0].get("y") == SPOTLIGHT_RETURN_PREPARE[1]
+            )
+        ):
+            sig = (
+                f"{view.screen}:{norm_actions}"
+                f"|sp={view.spotlight_refresh_left}|c={view.spotlight_refresh_cost}"
+                f"|g={view.gold}|ch={tuple(c.title for c in view.choices)}"
+            )
         else:
             sig = f"{view.screen}:{norm_actions}"
         if sig == self.ctx.last_action_sig and view.screen == self.ctx.last_screen:

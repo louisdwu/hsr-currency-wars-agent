@@ -933,7 +933,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertTrue(cfg.accept_gold_specialist)
         self.assertFalse(cfg.restart_on_first_strategy_miss)
         self.assertEqual(cfg.restart_after_node_without_specialist, "")
-        self.assertEqual(cfg.max_spotlight_rerolls_plane1, 16)
+        self.assertEqual(cfg.max_spotlight_rerolls_plane1, 20)
         self.assertIn("光环采购", cfg.preferred_portals)
         self.assertIn("提前登场", cfg.preferred_portals)
         self.assertIn("千星商会概念股", cfg.preferred_portals)
@@ -1908,7 +1908,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "2. 坚韧: 护盾提高。\n"
         )
         sm = JadeFarmStateMachine()
-        self.assertEqual(sm.cfg.max_spotlight_rerolls_plane1, 16)
+        self.assertEqual(sm.cfg.max_spotlight_rerolls_plane1, 20)
         view = parse_messages([{"role": "user", "content": msg_sp}])
         for i in range(1, 23):
             _, out = sm.decide(view)
@@ -2074,6 +2074,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         v58 = parse_messages([{"role": "user", "content": step58_prompt}])
         self.assertEqual(v58.gold, 90)
         self.assertEqual(v58.spotlight_refresh_left, 8)
+        self.assertEqual(v58.spotlight_refresh_cost, 1)
         self.assertEqual([u.name for u in v58.front], ["万敌", "忘归人", "那刻夏"])
         self.assertEqual([u.name for u in v58.back], ["娜塔莎", "知更鸟•晴歌"])
         self.assertEqual(v58.back[1].index, 2)
@@ -2132,6 +2133,77 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(len(v_det.front), 1)
         self.assertEqual(v_det.front[0].stars, 2)
         self.assertEqual(v_det.back[1].stars, 2)
+
+    def test_spotlight_choice_step83_live_gold_cost_and_screen_streak(self) -> None:
+        # 20261226-171714 step 83 实机回放：旧 HUD 写 102，实时标号「持有/94」，后续刷新费用2，无刷新还剩计数
+        step83_prompt = (
+            "## 整局已知事实\n"
+            "- 投资环境 光环采购:主角光环刷新只需1金币。\n"
+            "## 当前界面\n"
+            "程序判断的界面类型:spotlight_choice\n"
+            "## 最近确认的局面数字(非本界面实时读数)\n"
+            "节点 1-9,小队生命 最后确认 60(1-9 备战;当前未读到),金币 最后确认 102(1-9 备战;当前未读到),等级 5,经验 4/20,上场 5/5\n"
+            "阵容:前台 万敌、忘归人、那刻夏;后台 知更鸟•晴歌、娜塔莎\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "\n"
+            "## 截图标号\n"
+            "1=返回备战界面;2=选择一个角色获得主角光环;3=咖;4=后续刷新费用2;5=心灵激励师;6=涡轮增压;"
+            "7=速度辅助;8=速度输出;9=台强度提高6%。;10=层。;11=敌人难度+3;12=适配角色;13=适配角色;"
+            "14=刷新;15=×;16=2;17=刷新;18=尚未选择主角角色和光环;19=角色详情;20=确认;21=持有;22=94;"
+            "23~26=光环界面前台1~4;27~32=光环界面后台1~6;33=主角空位\n"
+        )
+        v83 = parse_messages([{"role": "user", "content": step83_prompt}])
+        self.assertEqual(v83.gold, 94)
+        self.assertEqual(v83.spotlight_refresh_cost, 2)
+        self.assertIsNone(v83.spotlight_refresh_left)
+        self.assertEqual([c.title for c in v83.choices], ["心灵激励师", "涡轮增压"])
+
+        # 无费用数字前缀的「刷新还剩N次」默认费用为 1
+        prompt_default_cost = step83_prompt.replace("4=后续刷新费用2;", "4=刷新还剩5次;")
+        v_def = parse_messages([{"role": "user", "content": prompt_default_cost}])
+        self.assertEqual(v_def.spotlight_refresh_left, 5)
+        self.assertEqual(v_def.spotlight_refresh_cost, 1)
+
+        # 连续 10 次真实刷新（金币/卡牌/次数推进）绝不误触发 max_screen_streak=8 熔断
+        sm_ok = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, max_screen_streak=8))
+        for step in range(10):
+            if step < 8:
+                gold = 102 - step
+                cost_lbl = f"1刷新还剩{8 - step}次"
+            else:
+                gold = 94 - (step - 8) * 2
+                cost_lbl = "后续刷新费用2"
+            p = (
+                step83_prompt
+                .replace("4=后续刷新费用2;", f"4={cost_lbl};")
+                .replace("5=心灵激励师;6=涡轮增压;", f"5=测试光环A{step};6=测试光环B{step};")
+                .replace("21=持有;22=94;", f"21=持有;22={gold};")
+            )
+            _, out = sm_ok.decide(parse_messages([{"role": "user", "content": p}]))
+            self.assertEqual(out["actions"][0]["type"], "click", f"step {step} should click refresh")
+            self.assertIn(out["actions"][0]["mark"], (14, 17))
+            self.assertFalse(sm_ok.ctx.want_restart)
+
+        # 连续 9 次画面完全卡住（同金币、同卡牌、同费用、同次数）仍正确触发熔断暂停
+        sm_stuck = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, max_screen_streak=8))
+        outs = [sm_stuck.decide(v83)[1]["actions"][0]["type"] for _ in range(9)]
+        self.assertTrue(all(t == "click" for t in outs[:8]))
+        self.assertEqual(outs[8], "pause")
+
+        # 金币 < spotlight_refresh_cost（持有 1 金币，后续刷新费用 2）：视作耗尽，触发重开/暂停而非点击刷新
+        v_poor = parse_messages([{"role": "user", "content": step83_prompt.replace("21=持有;22=94;", "21=持有;22=1;")}])
+        self.assertEqual(v_poor.gold, 1)
+        self.assertEqual(v_poor.spotlight_refresh_cost, 2)
+
+        sm_poor_restart = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_spotlight_miss=True))
+        _, out_pr = sm_poor_restart.decide(v_poor)
+        self.assertTrue(sm_poor_restart.ctx.want_restart)
+        self.assertEqual(out_pr["actions"][0]["type"], "click")
+        self.assertAlmostEqual(out_pr["actions"][0]["x"], 0.922)
+
+        sm_poor_pause = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out_pp = sm_poor_pause.decide(v_poor)
+        self.assertEqual(out_pp["actions"][0]["type"], "pause")
 
 
 if __name__ == "__main__":

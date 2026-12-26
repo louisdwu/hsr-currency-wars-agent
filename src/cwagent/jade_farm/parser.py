@@ -100,6 +100,7 @@ class GameView:
     tool_history: list[str] = field(default_factory=list)
     spotlight_reselect_left: int = 0
     spotlight_refresh_left: int | None = None
+    spotlight_refresh_cost: int | None = None
     strategy_refreshes_left: list[int] = field(default_factory=list)
     strategy_refresh_marks: list[int] = field(default_factory=list)
 
@@ -405,14 +406,14 @@ def _parse_known_facts(text: str, view: GameView) -> None:
 
 
 _CHOICE_SKIP_RE = re.compile(
-    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|请选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度|选择一个角色|特殊羁绊|适配角色|尚未选择|角色详情|光环界面|主角空位|装备$|持有$)"
+    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|请选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度|选择一个角色|特殊羁绊|适配角色|尚未选择|角色详情|光环界面|主角空位|后续刷新费用|敌人难度|(?:速度|前排|后排|全能|控制|生存|前台|后台)(?:辅助|输出|核心|专家)$|装备$|持有$)"
 )
-_NOISE_LABEL_RE = re.compile(r"^[\s\-·•.,，。!?！？:;：；()（）]+$")
+_NOISE_LABEL_RE = re.compile(r"^[\s\-·•.,，。!?！？:;：；()（）×xX]+$")
 _DIFFICULTY_LABEL_RE = re.compile(r"^[\s\-·•—]*难度[\s\-·•—]*$")
 _SENTENCE_END_RE = re.compile(r"[。，、；;,.!?！？]$")
 _REFRESH_COUNT_RE = re.compile(r"^刷新次数\s*[:：]?\s*\d+$")
 _PURE_DIGIT_RE = re.compile(r"^\d+$")
-_NOISE_SUBSTR_RE = re.compile(r"刷新还剩|\d+%")
+_NOISE_SUBSTR_RE = re.compile(r"刷新还剩|后续刷新费用|敌人难度|\d+%")
 
 
 def _is_valid_choice_label(label: str) -> bool:
@@ -775,14 +776,46 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
 
     if view.screen == "spotlight_choice":
         for label in view.marks.values():
+            m_next_cost = re.search(r"后续刷新费用\s*(\d+)", label)
+            if m_next_cost:
+                view.spotlight_refresh_cost = int(m_next_cost.group(1))
+                break
+        if view.spotlight_refresh_cost is None:
+            m_next_cost = re.search(r"后续刷新费用\s*(\d+)", latest_text)
+            if m_next_cost:
+                view.spotlight_refresh_cost = int(m_next_cost.group(1))
+
+        srf_cost: int | None = None
+        for label in view.marks.values():
+            m_srf_cost = re.search(r"(?:^|[^\d])(\d+)\s*刷新还剩\s*(\d+)\s*次", label)
+            if m_srf_cost:
+                srf_cost = int(m_srf_cost.group(1))
+                view.spotlight_refresh_left = int(m_srf_cost.group(2))
+                break
             m_srf = re.search(r"刷新还剩\s*(\d+)\s*次", label)
             if m_srf:
+                srf_cost = 1
                 view.spotlight_refresh_left = int(m_srf.group(1))
                 break
         if view.spotlight_refresh_left is None:
-            m_srf = re.search(r"刷新还剩\s*(\d+)\s*次", latest_text)
-            if m_srf:
-                view.spotlight_refresh_left = int(m_srf.group(1))
+            m_srf_cost = re.search(r"(?:^|[^\d])(\d+)\s*刷新还剩\s*(\d+)\s*次", latest_text)
+            if m_srf_cost:
+                srf_cost = int(m_srf_cost.group(1))
+                view.spotlight_refresh_left = int(m_srf_cost.group(2))
+            else:
+                m_srf = re.search(r"刷新还剩\s*(\d+)\s*次", latest_text)
+                if m_srf:
+                    srf_cost = 1
+                    view.spotlight_refresh_left = int(m_srf.group(1))
+        if view.spotlight_refresh_cost is None and srf_cost is not None:
+            view.spotlight_refresh_cost = srf_cost
+
+        for k in sorted(view.marks):
+            if view.marks[k].strip() == "持有":
+                nxt = view.marks.get(k + 1, "").strip()
+                if _PURE_DIGIT_RE.match(nxt):
+                    view.gold = int(nxt)
+                    break
 
     if view.screen == "strategy_choice":
         card_refreshes = [

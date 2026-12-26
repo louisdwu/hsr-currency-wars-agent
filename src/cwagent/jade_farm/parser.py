@@ -263,6 +263,8 @@ def _parse_shop_line(line: str) -> tuple[int, int, list[ShopSlot]]:
                 raw=chunk,
             )
         )
+    if not slots and "号" not in body:
+        return refresh_cost, free_refreshes, []
     return refresh_cost, free_refreshes, slots
 
 
@@ -583,6 +585,19 @@ def _chunk_screen(chunk: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+_SHOP_HEADER_RE = re.compile(r"^商店\s*[（(:：]")
+_EQUIP_HEADER_RE = re.compile(r"^装备栏\s*[（(:：]")
+_ITEM_HEADER_RE = re.compile(r"^道具栏\s*[（(:：]")
+_SUMMARY_SECTIONS = (
+    "## 局面要点",
+    "## 本局经历",
+    "## 整局已知事实",
+    "## 条目说明",
+    "## 新出现的条目",
+    "## 执行结果",
+)
+
+
 def _parse_hud_and_zones(text: str, view: GameView) -> None:
     """将单个界面块里的 HUD 与站位/商店/装备/道具增量写入 GameView。"""
     m_node = re.search(r"节点\s*(\d+)\s*-\s*(\d+)", text)
@@ -613,8 +628,15 @@ def _parse_hud_and_zones(text: str, view: GameView) -> None:
     compact_front: list[UnitSlot] | None = None
     compact_back: list[UnitSlot] | None = None
 
+    in_summary_section = False
     for line in text.splitlines():
-        s = line.strip().lstrip("-•* ").strip()
+        raw = line.strip()
+        if raw.startswith("## "):
+            in_summary_section = raw.startswith(_SUMMARY_SECTIONS)
+            continue
+        if in_summary_section:
+            continue
+        s = raw.lstrip("-•* ").strip()
         if s.startswith(("前台:", "前台：")):
             _, body = re.split(r"[:：]", s, maxsplit=1)
             view.front = _parse_zone_line("front", body)
@@ -649,14 +671,15 @@ def _parse_hud_and_zones(text: str, view: GameView) -> None:
         elif s.startswith(("备战席:", "备战席：")):
             _, body = re.split(r"[:：]", s, maxsplit=1)
             view.bench = _parse_zone_line("bench", body)
-        elif s.startswith("商店"):
+        elif _SHOP_HEADER_RE.match(s):
             rc, fr, slots = _parse_shop_line(s)
-            view.refresh_cost = rc
-            view.free_refreshes = fr
-            view.shop = slots
-        elif s.startswith("装备栏"):
+            if slots or "号" in s or "空" in s:
+                view.refresh_cost = rc
+                view.free_refreshes = fr
+                view.shop = slots
+        elif _EQUIP_HEADER_RE.match(s) and (":" in s or "：" in s):
             view.equipment = _parse_equipment_line(s)
-        elif s.startswith("道具栏"):
+        elif _ITEM_HEADER_RE.match(s) and (":" in s or "：" in s):
             view.items = _parse_items_line(s)
 
     if not has_detailed_front and compact_front is not None and not view.front:

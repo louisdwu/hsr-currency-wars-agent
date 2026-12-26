@@ -2274,6 +2274,89 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         _, out_p2 = sm_pause.decide(view)
         self.assertEqual(out_p2["actions"][0]["type"], "pause")
 
+    def test_situation_summary_bullets_do_not_wipe_shop_upgrades(self) -> None:
+        # 20261226-181011 steps 111/114/116 实机回放：
+        # 「## 局面要点(程序算的)」里的「- 商店 X 号 ...:买了就升 2 星」曾把 view.shop 整个清空，
+        # 导致每次刷出可升星的托帕&账账 / 真珠 / 知更鸟•晴歌都被直接刷新跳过！
+        base_header = (
+            "## 整局已知事实\n"
+            "- 投资环境 彩虹时代\n"
+            "- 主角光环 社交大师 → 知更鸟•晴歌(1-9 选择)\n"
+            "## 当前界面\n"
+            "程序判断的界面类型:prepare\n"
+            "节点 2-1,小队生命 75,金币 14,等级 5,经验 0/30,上场 5/5\n"
+            "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台) (0.352,0.638);2号 托帕&账账 1星(1费、前后台) (0.410,0.638);3号 真珠 1星(1费、后台) (0.470,0.638)\n"
+            "- 备战席:1号 托帕&账账 1星(1费、前后台) (0.229,0.845);2号 真珠 1星(1费、后台) (0.293,0.845);3号 知更鸟•晴歌 1星(2费、前后台) (0.358,0.845);4号(空) (0.424,0.845)\n"
+            "装备栏:1号 幸运星(简易装备)\n"
+            "道具栏:1号 拆装扳手×1\n"
+        )
+        cases = [
+            (
+                "step114_topaz",
+                "商店(从左到右;「2星」是价格为费用 3 倍的二星卡;[试用] 是账号里没有、给的试用版):"
+                "1号 长夜月[试用](1 金币);2号 赛飞儿[试用](3 金币);3号 托帕&账账[试用](1 金币);"
+                "4号 风堇[试用](4 金币);5号 刻律德菈[试用](1 金币)\n",
+                "- 商店 3 号 托帕&账账:买了就升 2 星\n",
+                3,
+                "托帕&账账",
+            ),
+            (
+                "step116_pearl",
+                "商店(从左到右;「2星」是价格为费用 3 倍的二星卡;[试用] 是账号里没有、给的试用版):"
+                "1号 真珠[试用](1 金币);2号 赛飞儿[试用](3 金币);3号 长夜月[试用](1 金币);"
+                "4号 风堇[试用](4 金币);5号 刻律德菈[试用](1 金币)\n",
+                "- 商店 1 号 真珠:买了就升 2 星\n",
+                1,
+                "真珠",
+            ),
+            (
+                "step111_water_bird",
+                "商店(从左到右;「2星」是价格为费用 3 倍的二星卡;[试用] 是账号里没有、给的试用版):"
+                "1号 知更鸟•晴歌[试用](2 金币);2号 赛飞儿[试用](3 金币);3号 长夜月[试用](1 金币);"
+                "4号 风堇[试用](4 金币);5号 刻律德菈[试用](1 金币)\n",
+                "- 商店 1 号 知更鸟•晴歌:买了就升 2 星\n",
+                1,
+                "知更鸟•晴歌",
+            ),
+        ]
+
+        for label, shop_line, upgrade_bullet, expected_slot, expected_name in cases:
+            with self.subTest(case=label):
+                prompt = (
+                    base_header
+                    + shop_line
+                    + "## 局面要点(程序算的)\n"
+                    + "- 经济:金币 14:下个节点利息 1;再攒 6 金币利息 +1;升下一级还差 30 经验(买 8 次,32 金币)\n"
+                    + upgrade_bullet
+                    + "- 装备:已有简易装备的角色 托帕&账账(和平手枪) 再穿简易装备会合成进阶装备,件数不变\n"
+                    + "- 前台:1号(不应覆盖)\n"
+                    + "- 装备栏:不应覆盖\n"
+                    + "- 道具栏:不应覆盖\n"
+                )
+                view = parse_messages([{"role": "user", "content": prompt}])
+                self.assertEqual(len(view.shop), 5)
+                self.assertEqual(view.shop[expected_slot - 1].name, expected_name)
+                self.assertEqual(len(view.equipment), 1)
+                self.assertEqual(len(view.items), 1)
+                self.assertEqual(view.front[0].name, "那刻夏")
+
+                sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+                sm.ctx.social_acquired = True
+                _, out = sm.decide(view)
+                self.assertEqual(out["actions"][0]["type"], "buy")
+                self.assertEqual(out["actions"][0]["slot"], expected_slot)
+
+        # 即使没有「## 局面要点」标题，裸出现的「- 商店 3 号 ...:买了就升 2 星」也不能清空商店
+        bare_prompt = (
+            base_header
+            + cases[0][1]
+            + "- 商店 3 号 托帕&账账:买了就升 2 星\n"
+        )
+        v_bare = parse_messages([{"role": "user", "content": bare_prompt}])
+        self.assertEqual(len(v_bare.shop), 5)
+        self.assertEqual(v_bare.shop[2].name, "托帕&账账")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -371,11 +371,11 @@ _CHOICE_SKIP_RE = re.compile(
 )
 
 
-def _extract_entry_descs(full_text: str, prefix: str) -> list[tuple[str, str]]:
-    """从「条目说明」提取 `- [投资环境] 名称:描述` 之类的官方描述。"""
+def _extract_entry_descs(text: str, prefix: str) -> list[tuple[str, str]]:
+    """从「条目说明 / 新出现的条目」提取 `- [投资环境] 名称:描述` 之类的官方描述。"""
     out: list[tuple[str, str]] = []
     pat = re.compile(rf"^\s*[-•*]\s*\[{re.escape(prefix)}\]\s*([^:：(\n]+)[:：]\s*(.*)$")
-    for line in full_text.splitlines():
+    for line in text.splitlines():
         m = pat.match(line)
         if m:
             out.append((m.group(1).strip(), m.group(2).strip()))
@@ -387,14 +387,14 @@ def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
     if view.screen not in ("strategy_choice", "environment_choice", "encounter_choice", "spotlight_choice"):
         return
 
-    # 1) 优先从「条目说明」匹配（真实 cwagent 提示格式）
+    # 1) 优先从最新回合的「新出现的条目 / 条目说明」匹配，没有再回退到 full_text
     entry_tag = {
         "environment_choice": "投资环境",
         "strategy_choice": "投资策略",
         "spotlight_choice": "主角光环",
     }.get(view.screen, "")
     if entry_tag:
-        entries = _extract_entry_descs(full_text, entry_tag)
+        entries = _extract_entry_descs(latest_text, entry_tag) or _extract_entry_descs(full_text, entry_tag)
         if entries:
             for title, desc in entries:
                 mark = None
@@ -428,27 +428,30 @@ def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
 
 
 def parse_messages(messages: list[dict[str, Any]]) -> GameView:
-    """解析完整对话，保留最新局面与历史工具反馈。"""
+    """解析完整对话，保留最新局面（兼容 user 与 tool 多轮增量）与历史工具反馈。"""
     view = GameView()
-    user_chunks: list[str] = []
+    state_chunks: list[str] = []
     for m in messages:
         role = m.get("role", "")
         txt = _extract_text(m.get("content", ""))
         if not txt:
             continue
         if role == "user":
-            user_chunks.append(txt)
+            state_chunks.append(txt)
         elif role == "tool":
             view.tool_history.append(txt)
             view.last_tool_text = txt
+            # cwagent 在第 2 轮起把新画面、新标号、新出现的条目放在 tool 消息里
+            if any(k in txt for k in ("## 当前界面", "## 现在的界面", "## 截图标号", "## 新出现的条目", "程序判断的界面类型")):
+                state_chunks.append(txt)
 
     # 从后往前扫描最新的界面信息，从前往后累积整局事实
-    full_text = "\n\n".join(user_chunks)
+    full_text = "\n\n".join(state_chunks)
     view.raw_text = full_text
     _parse_known_facts(full_text, view)
 
-    # 切出最新的 "## 当前界面" 或 "## 现在的界面" 段，若没有则用全部
-    latest_text = user_chunks[-1] if user_chunks else ""
+    # 切出最新的 "## 当前界面" 或 "## 现在的界面" 段（跨越 user 和 tool 消息）
+    latest_text = state_chunks[-1] if state_chunks else ""
     cut = -1
     for header in ("## 当前界面", "## 现在的界面"):
         pos = full_text.rfind(header)

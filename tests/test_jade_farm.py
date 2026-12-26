@@ -213,6 +213,46 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         _, ta_p = sm_pause.decide(parse_messages([{"role": "user", "content": msg_bad}]))
         self.assertEqual(ta_p["actions"][0]["type"], "pause")
 
+    def test_multiturn_tool_message_updates_marks_and_choices(self) -> None:
+        # 真实 REQ 0002 回放：刷新后新标号和新条目在 role="tool" 消息里
+        msgs = [
+            {
+                "role": "user",
+                "content": (
+                    "## 条目说明\n"
+                    "- [投资环境] 英雄登场:获得5费卡。\n"
+                    "- [投资环境] 欢愉概念股:欢愉。\n"
+                    "- [投资环境] 银·金·彩:品质。\n"
+                    "## 当前界面\n程序判断的界面类型:environment_choice\n"
+                    "刷新:还能刷新 1 次,不花金币。\n"
+                    "## 截图标号\n1=图例;5=英雄登场;6=欢愉概念股;7=银·金·彩;12=剩余次数：1;13=确认\n"
+                ),
+            },
+            {"role": "assistant", "content": ""},
+            {
+                "role": "tool",
+                "content": (
+                    "## 执行结果\n- 点击「剩余次数：1」\n\n"
+                    "## 现在的界面\n程序判断的界面类型:environment_choice\n"
+                    "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+                    "## 截图标号\n1=图例;2=投资环境;3=攻略;4=光环采购;5=蓝海;6=二手市场;7=6金币。;8=装备;9=剩余次数：0;10=确认\n\n"
+                    "## 新出现的条目\n"
+                    "- [投资环境] 光环采购:光环1金币。\n"
+                    "- [投资环境] 蓝海:随机环境+6金币。\n"
+                    "- [投资环境] 二手市场:刷新20次获30金币。\n"
+                ),
+            },
+        ]
+        view = parse_messages(msgs)
+        self.assertEqual(view.portal_refresh_left, 0)
+        self.assertEqual([c.title for c in view.choices], ["光环采购", "蓝海", "二手市场"])
+        self.assertEqual([c.mark for c in view.choices], [4, 5, 6])
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        _, ta = sm.decide(view)
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertEqual(ta["actions"][0]["mark"], 4)
+        self.assertEqual(ta["actions"][1]["text"], "确认")
+
     def test_strategy_choice_prioritizes_specialist(self) -> None:
         msg = (
             "## 现在的界面\n程序判断的界面类型:strategy_choice\n"

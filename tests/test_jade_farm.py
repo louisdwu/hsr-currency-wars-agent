@@ -517,6 +517,93 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertTrue(resp.raw.get("in_process"))
         self.assertEqual(resp.tool_calls[0].name, "act")
 
+    def test_supply_parse_and_select_astropolis_pack(self) -> None:
+        prompt = (
+            "## 现在的界面\n"
+            "程序判断的界面类型:supply\n"
+            "## 补给包(程序按位置配好的;5 组,这次要选 1 组;每组一个角色 + 装备,点卡面选中再点「确认」)\n"
+            "- 1 组 火花(欢愉、少女乐队、幻月游戏)[试用] + 以太钻头 (0.115,0.400)\n"
+            "- 2 组 花火(欢愉、梦境交织、小小巨人)[试用] + 生命之花 (0.300,0.400)\n"
+            "- 3 组 托帕&账账(追击、千星商会)[试用] + 和平手枪 (0.485,0.400)\n"
+            "- 4 组 海瑟音(持续伤害、奇兽花园)[试用] + 量产型装甲 (0.670,0.400)\n"
+            "- 5 组 大丽花(击破、梦境交织)[试用] + 幸运星 (0.855,0.400)\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "## 截图标号\n"
+            "25=火花;26=花火;27=托帕&账账;28=海瑟音;29=大丽花;38=确认\n"
+        )
+        # 同回合第 2 轮省略重复行时，仍应回填补给包与 confirm_grey
+        messages = [
+            {"role": "user", "content": prompt},
+            {
+                "role": "tool",
+                "content": (
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:supply\n"
+                    "(和上一轮相同,没再列出:1 组 火花、3 组 托帕&账账、「确认」按钮现在是灰色的、截图标号)\n"
+                ),
+            },
+        ]
+        view = parse_messages(messages)
+        self.assertEqual(len(view.choices), 5)
+        self.assertTrue(view.confirm_grey)
+        self.assertEqual(view.choices[2].title, "托帕&账账")
+        self.assertAlmostEqual(view.choices[2].x or 0.0, 0.485)
+
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        acts = out["actions"]
+        self.assertEqual(acts[0]["type"], "click")
+        self.assertAlmostEqual(acts[0]["x"], 0.485)
+        self.assertAlmostEqual(acts[0]["y"], 0.400)
+        self.assertEqual(acts[-1], {"type": "click_text", "text": "确认", "reason": "确认补给选择"})
+
+    def test_supply_prefers_water_bird_over_harmony_bird(self) -> None:
+        prompt = (
+            "## 现在的界面\n"
+            "程序判断的界面类型:supply\n"
+            "## 补给包(程序按位置配好的;2 组,这次要选 1 组;每组一个角色 + 装备,点卡面选中再点「确认」)\n"
+            "- 1 组 知更鸟(少女乐队、追击) + 和平手枪 (0.250,0.400)\n"
+            "- 2 组 知更鸟•晴歌(千星商会、召唤、能量) + 幸运星 (0.750,0.400)\n"
+            "「确认」按钮现在是灰色的\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt}])
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        self.assertAlmostEqual(out["actions"][0]["x"], 0.750)
+
+    def test_supply_empty_choices_grey_confirm_pauses(self) -> None:
+        prompt = (
+            "## 现在的界面\n"
+            "程序判断的界面类型:supply\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "## 截图标号\n"
+            "38=确认\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt}])
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        self.assertEqual(out["actions"][0]["type"], "pause")
+
+    def test_screen_streak_breaker_ignores_node_and_mark_jitter(self) -> None:
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False, max_screen_streak=4))
+        paused = False
+        for i in range(6):
+            node_line = "节点 1-4,金币 10\n" if i % 4 == 0 else ""
+            mark_id = 38 if i % 2 == 0 else 39
+            prompt = (
+                "## 现在的界面\n"
+                "程序判断的界面类型:supply\n"
+                f"{node_line}"
+                "## 截图标号\n"
+                f"{mark_id}=确认\n"
+            )
+            view = parse_messages([{"role": "user", "content": prompt}])
+            _, out = sm.decide(view)
+            if out["actions"][0]["type"] == "pause":
+                paused = True
+                break
+        self.assertTrue(paused)
+
 
 if __name__ == "__main__":
     unittest.main()

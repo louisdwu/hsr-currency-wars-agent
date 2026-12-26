@@ -790,6 +790,89 @@ class JadeFarmStateMachine:
             anchor_name=(anchor.name if anchor else ""),
         )
 
+    def _score_supply(self, view: GameView, card: ChoiceCard) -> int:
+        title = card.title.strip()
+        text = f"{title} {card.desc}"
+        n = norm_name(title)
+        score = 0
+
+        # 绝对核心：知更鸟•晴歌（水鸟），绝不混淆同谐鸟「知更鸟」
+        if is_water_bird(title):
+            wb_owned = self._find_water_bird(view) is not None
+            score += 10000 if not wb_owned else 2000
+        elif is_harmony_bird(title):
+            score -= 500
+        elif is_jade(title):
+            score += 5000
+        elif is_five_cost_role(title):
+            score += 3000 if self._find_five_cost_anchor(view) is None else 400
+
+        # 关键装备/道具
+        if ITEM_PERFECT_PROJECTOR in text:
+            score += 4000
+        if "财富宝钻" in text:
+            score += 2000
+
+        # 6 千星商会 / 欢愉 / 过渡主 C / 续航
+        astro_names = {norm_name(r) for r in ASTROPOLIS_ROLES}
+        elation_names = {norm_name(r) for r in ELATION_ROLES}
+        trans_names = {norm_name(r) for r in TRANSITION_PREFERRED}
+        sustain_names = {norm_name(r) for r in SUSTAIN_ROLES}
+
+        if n in astro_names or "千星商会" in card.desc:
+            score += 800
+        if n in elation_names:
+            score += 600 if self.ctx.jade_3star_done else 200
+        if n == norm_name(self.cfg.transition_carry):
+            score += 450
+        elif n in trans_names:
+            score += 250
+        if n in sustain_names:
+            score += 350 if (view.hp is not None and view.hp <= 70) else 180
+
+        # 已有 2 张同名卡（可凑二星）或补齐未拥有核心卡
+        equiv = view.count_copies_equiv(lambda u: norm_name(u.name) == n)
+        if equiv % 3 == 2:
+            score += 500
+        elif equiv > 0:
+            score += 100
+        return score
+
+    def _handle_supply(self, view: GameView) -> dict[str, Any]:
+        if view.choices:
+            scored = sorted(view.choices, key=lambda c: self._score_supply(view, c), reverse=True)
+            best = scored[0]
+            if best.x is not None and best.y is not None:
+                return {
+                    "actions": [
+                        {"type": "click", "x": best.x, "y": best.y, "reason": f"选中补给组：{best.title}"},
+                        {"type": "wait", "seconds": 0.35, "reason": "等待补给确认按钮激活"},
+                        {"type": "click_text", "text": "确认", "reason": "确认补给选择"},
+                    ]
+                }
+            if best.mark is not None:
+                return {
+                    "actions": [
+                        {"type": "click", "mark": best.mark, "reason": f"选中补给组：{best.title}"},
+                        {"type": "wait", "seconds": 0.35, "reason": "等待补给确认按钮激活"},
+                        {"type": "click_text", "text": "确认", "reason": "确认补给选择"},
+                    ]
+                }
+            return {
+                "actions": [
+                    {"type": "click_text", "text": best.title, "reason": f"选中补给组：{best.title}"},
+                    {"type": "wait", "seconds": 0.35, "reason": "等待补给确认按钮激活"},
+                    {"type": "click_text", "text": "确认", "reason": "确认补给选择"},
+                ]
+            }
+        # 没有解析出补给组时，绝不反复空点灰色的「确认」按钮
+        if view.confirm_grey:
+            return self._pause("补给界面未解析出可选补给组，且确认按钮为灰色，已暂停防止空点")
+        m_ok = view.mark_of(r"确认|确认选择")
+        if m_ok is not None:
+            return {"actions": [{"type": "click", "mark": m_ok, "reason": "确认补给选择"}]}
+        return self._pause("补给界面未识别到可选补给组与确认按钮，已暂停")
+
     def _handle_black_market(self, view: GameView) -> dict[str, Any]:
         # 优先购买「完美投影仪」
         m_proj = view.mark_of(ITEM_PERFECT_PROJECTOR)
@@ -901,6 +984,8 @@ class JadeFarmStateMachine:
             res = self._handle_strategy_choice(view)
         elif view.screen == "spotlight_choice":
             res = self._handle_spotlight_choice(view)
+        elif view.screen == "supply":
+            res = self._handle_supply(view)
         elif view.screen == "black_market":
             res = self._handle_black_market(view)
         elif view.screen == "prepare":
@@ -912,7 +997,25 @@ class JadeFarmStateMachine:
             res = self._handle_default_click(view)
 
         # 连续同屏同操作熔断，防止无限循环
-        sig = f"{view.screen}:{view.node}:{res}"
+        # 忽略易波动的 node（跨 episode 首轮会回显旧节点）和 mark 编号（OCR 抖动）
+        norm_actions = [
+            (
+                a.get("type"),
+                a.get("text"),
+                a.get("key"),
+                a.get("x"),
+                a.get("y"),
+                a.get("slot"),
+                a.get("zone"),
+                a.get("index"),
+                a.get("to_zone"),
+                a.get("to_index"),
+                a.get("reason"),
+            )
+            for a in (res.get("actions") or [])
+            if isinstance(a, dict)
+        ]
+        sig = f"{view.screen}:{norm_actions}"
         if sig == self.ctx.last_action_sig and view.screen == self.ctx.last_screen:
             self.ctx.screen_streak += 1
         else:

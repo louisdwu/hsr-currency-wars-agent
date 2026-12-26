@@ -385,8 +385,58 @@ def _extract_entry_descs(text: str, prefix: str) -> list[tuple[str, str]]:
     return out
 
 
+def _parse_supply_choices(latest_text: str, full_text: str, view: GameView) -> None:
+    """解析补给阶段 `## 补给包` 组列表（兼容同回合后续轮次省略重复行的情况）。"""
+    source = latest_text
+    if "## 补给包" not in source and "## 补给包" in full_text:
+        pos = full_text.rfind("## 补给包")
+        source = full_text[pos:]
+    elif "## 补给包" in source:
+        pos = source.rfind("## 补给包")
+        source = source[pos:]
+    else:
+        return
+
+    body = source.split("\n## ", 1)[0]
+    pat = re.compile(
+        r"^\s*[-•*]\s*(\d+)\s*组\s*([^+(（\n\[]+?)"
+        r"(?:\(([^()]*)\))?(?:\[试用\])?\s*\+\s*(.+?)"
+        r"(?:\s*\((0?\.\d+)\s*,\s*(0?\.\d+)\))?\s*$"
+    )
+    for line in body.splitlines():
+        m = pat.match(line)
+        if not m:
+            continue
+        role = m.group(2).strip()
+        if not role or role == "角色没认出":
+            continue
+        traits = (m.group(3) or "").strip()
+        equip = (m.group(4) or "").strip()
+        x = float(m.group(5)) if m.group(5) else None
+        y = float(m.group(6)) if m.group(6) else None
+        mark = None
+        for idx, label in view.marks.items():
+            if norm_name(label) == norm_name(role):
+                mark = idx
+                break
+        desc_parts = [p for p in (traits, equip) if p and p != "装备没认出"]
+        view.choices.append(
+            ChoiceCard(
+                title=role,
+                desc=" + ".join(desc_parts),
+                mark=mark,
+                x=x,
+                y=y,
+                raw=line.strip(),
+            )
+        )
+
+
 def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
-    """从选择类界面解析选项卡片（如环境/策略三选一、光环卡）。"""
+    """从选择类界面解析选项卡片（如环境/策略三选一、补给包、光环卡）。"""
+    if view.screen == "supply":
+        _parse_supply_choices(latest_text, full_text, view)
+        return
     if view.screen not in ("strategy_choice", "environment_choice", "encounter_choice", "spotlight_choice"):
         return
 
@@ -479,6 +529,8 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         if m_pr2:
             view.portal_refresh_left = int(m_pr2.group(1))
     view.confirm_grey = "「确认」按钮现在是灰色的" in latest_text
+    if not view.confirm_grey and "没再列出" in latest_text and "「确认」按钮现在是灰色的" in full_text:
+        view.confirm_grey = True
 
     # 节点 / 血量 / 金币 / 等级 / 经验 / 上场
     m_node = re.search(r"节点\s*(\d+)\s*-\s*(\d+)", latest_text)

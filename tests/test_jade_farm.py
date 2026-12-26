@@ -605,6 +605,119 @@ class JadeFarmStateMachineTests(unittest.TestCase):
                 break
         self.assertTrue(paused)
 
+    def test_encounter_choice_clicks_card_and_selects(self) -> None:
+        prompt = (
+            "## 当前界面\n"
+            "程序判断的界面类型:encounter_choice\n"
+            "## 最近确认的局面数字(非本界面实时读数)\n"
+            "节点 1-6,小队生命 最后确认 57(1-6 结算页;当前未读到),金币 最后确认 20(1-6 备战;当前未读到),等级 4,经验 4/6,上场 5/5\n"
+            "## 截图标号\n"
+            "1=返回备战界面;2=遭遇节点;3=遭遇其一;4=遭遇其三;5=-难度-;6=·难度·;7=奖励预览;8=奖励预览;9=金币;10=和平手枪;11=剩余次数：1;12=选择\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt}])
+        self.assertEqual([c.title for c in view.choices], ["金币", "和平手枪"])
+        self.assertEqual(view.node, "1-6")
+        self.assertEqual(view.hp, 57)
+        self.assertEqual(view.gold, 20)
+
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        acts = out["actions"]
+        self.assertEqual(acts[0]["type"], "click")
+        self.assertEqual(acts[0]["mark"], 9)
+        self.assertEqual(acts[-1], {"type": "click_text", "text": "选择", "reason": "确认进入遭遇：金币"})
+        self.assertEqual(sm.ctx.phase, JadePhase.TRANSITION)
+
+        # 若上一轮已点过「金币」且仍停留在 encounter_choice，直接点「选择」并保持阶段不倒退
+        messages_turn2 = [
+            {"role": "user", "content": prompt},
+            {
+                "role": "tool",
+                "content": (
+                    "## 执行结果\n- 点击「金币」\n\n"
+                    "## 现在的界面\n程序判断的界面类型:encounter_choice\n"
+                    "## 截图标号\n"
+                    "1=返回备战界面;2=遭遇节点;3=遭遇其一;4=遭遇其三;5=-难度-;6=·难度·;7=奖励预览;8=奖励预览;10=金币;11=和平手枪;12=剩余次数：1;13=选择\n"
+                ),
+            },
+        ]
+        view2 = parse_messages(messages_turn2)
+        _, out2 = sm.decide(view2)
+        self.assertEqual(out2["actions"], [{"type": "click", "mark": 13, "reason": "确认进入遭遇：金币"}])
+        self.assertEqual(sm.ctx.phase, JadePhase.TRANSITION)
+
+    def test_prepare_delta_preserves_board_and_skips_unaffordable_omitted_cost(self) -> None:
+        messages = [
+            {
+                "role": "user",
+                "content": (
+                    "## 当前界面\n"
+                    "程序判断的界面类型:prepare\n"
+                    "## 程序识别的局面\n"
+                    "节点 1-1(奖励节点),下一节点 1-2(奖励节点),小队生命 80,金币 3,等级 3,经验 0/4,上场 1/4\n"
+                    "商店(从左到右):1号 那刻夏[试用](1 金币);2号 灵砂[试用](1 金币)\n"
+                    "阵容:\n"
+                    "- 前台:1号(空) (0.410,0.451);2号(空) (0.470,0.451)\n"
+                    "- 后台:1号(空) (0.322,0.638)\n"
+                    "- 备战席:1号 那刻夏 1星(1费、前台) (0.229,0.845)\n"
+                    "## 截图标号\n1=出战\n"
+                ),
+            },
+            {
+                "role": "tool",
+                "content": (
+                    "## 执行结果\n- 买商店第 1 格(那刻夏)\n\n"
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:prepare\n"
+                    "## 程序识别的局面\n"
+                    "节点 1-1(奖励节点),下一节点 1-2(奖励节点),小队生命 80,金币 0,等级 3,经验 0/4,上场 1/4\n"
+                    "商店(从左到右):1号 (空);2号 灵砂[试用]\n"
+                    "阵容:\n"
+                    "- 备战席:1号 那刻夏 2星(1费、前台) (0.229,0.845)\n"
+                    "(和上一轮相同,没再列出:前台、后台、截图标号)\n"
+                ),
+            },
+        ]
+        view = parse_messages(messages)
+        self.assertEqual(view.gold, 0)
+        self.assertEqual(len(view.front), 2)
+        self.assertEqual(len(view.back), 1)
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        # 金币 0 时不应购买省略价格的灵砂，且保留的前台空位应触发自动上场那刻夏
+        self.assertEqual(out["actions"][0]["type"], "move")
+        self.assertEqual(out["actions"][0]["to_zone"], "front")
+
+    def test_known_facts_parse_real_formats(self) -> None:
+        text = (
+            "## 整局已知事实\n"
+            "- 投资环境 彩虹时代:这局的投资策略均为棱彩品质。\n"
+            "- 投资策略 采购专员•彩(1-3 拿到):每5次刷新...\n"
+            "- 主角光环 社交达人 → 知更鸟•晴歌(1-9 选择):每2次刷新...\n"
+            "- 位面 1 的敌人词条:随从强化(普通和精英);成长的烦恼(开局重开)\n"
+            "- 本局奇遇伙伴(详情页读到):绷带猫来了\n"
+            "## 当前界面\n"
+            "程序判断的界面类型:prepare\n"
+            "节点 1-9,小队生命 80,金币 10,等级 6,经验 0/20,上场 5/6\n"
+        )
+        view = parse_messages([{"role": "user", "content": text}])
+        self.assertIn("采购专员•彩", view.augments)
+        self.assertTrue(view.has_social_on_water_bird())
+        self.assertTrue(any("成长的烦恼" in a for a in view.affixes))
+        self.assertTrue(any("绷带猫" in c for c in view.companions))
+
+    def test_other_fade_in_waits_before_pause(self) -> None:
+        prompt = (
+            "## 现在的界面\n"
+            "程序判断的界面类型:other\n"
+            "## 截图标号\n1=挑战失败;2=小队生命值❤ 80\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt}])
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, max_unknown_steps=3))
+        self.assertEqual(sm.decide(view)[1]["actions"][0]["type"], "wait")
+        self.assertEqual(sm.decide(view)[1]["actions"][0]["type"], "wait")
+        self.assertEqual(sm.decide(view)[1]["actions"][0]["type"], "pause")
+
 
 if __name__ == "__main__":
     unittest.main()

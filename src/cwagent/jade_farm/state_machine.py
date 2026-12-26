@@ -23,6 +23,7 @@ from .knowledge import (
     AVOID_KEYWORDS,
     ECONOMY_KEYWORDS,
     ELATION_ROLES,
+    FIVE_COST_ROLES,
     ITEM_PERFECT_PROJECTOR,
     JADE,
     SURVIVE_KEYWORDS,
@@ -320,8 +321,9 @@ class JadeFarmStateMachine:
                 self.ctx.phase = JadePhase.TRANSITION
             return self.ctx.phase
 
-        # 还没拿到采购专员
-        if view.node in ("", "1-1"):
+        # 还没拿到采购专员（choice 界面若暂缺 node，沿用 last_node 避免阶段倒退回 reroll_start）
+        eff_node = view.node or self.ctx.last_node
+        if eff_node in ("", "1-1"):
             self.ctx.phase = JadePhase.REROLL_START
         else:
             self.ctx.phase = JadePhase.TRANSITION
@@ -473,16 +475,38 @@ class JadeFarmStateMachine:
             ]
         }
 
+    def _estimate_shop_cost(self, slot_obj) -> int:
+        if slot_obj.cost is not None:
+            return slot_obj.cost
+        n = norm_name(slot_obj.name)
+        base = 1
+        for tbl in (ASTROPOLIS_ROLES, ELATION_ROLES):
+            for k, c in tbl.items():
+                if norm_name(k) == n:
+                    base = c
+                    break
+        if any(norm_name(k) == n for k in FIVE_COST_ROLES):
+            base = 5
+        return base * (3 if slot_obj.stars >= 2 else 1)
+
     def _buy_priority_for_phase(self, view: GameView, phase: JadePhase) -> list[int]:
         """返回按优先级排序的商店槽位编号。"""
+        if view.gold is not None and view.gold <= 0:
+            return []
+        failed_slots: set[int] = set()
+        if view.last_tool_text and "买不进" in view.last_tool_text:
+            for m in re.finditer(r"买商店第\s*(\d+)\s*格[^\n]*买不进", view.last_tool_text):
+                failed_slots.add(int(m.group(1)))
+
         scored: list[tuple[int, int]] = []
         wb_owned = self._find_water_bird(view) is not None
         anchor_owned = self._find_five_cost_anchor(view) is not None
 
         for s in view.shop:
-            if s.empty or not s.name:
+            if s.empty or not s.name or s.slot in failed_slots:
                 continue
-            if s.cost is not None and view.gold is not None and s.cost > view.gold:
+            eff_cost = self._estimate_shop_cost(s)
+            if view.gold is not None and eff_cost > view.gold:
                 continue
             score = 0
             # 翡翠永远最高优先级（未 3 星前）
@@ -755,10 +779,11 @@ class JadeFarmStateMachine:
             s_obj = next((x for x in view.shop if x.slot == slot), None)
             if s_obj is None:
                 continue
-            if rem_gold is not None and s_obj.cost is not None:
-                if s_obj.cost > rem_gold:
+            eff_cost = self._estimate_shop_cost(s_obj)
+            if rem_gold is not None:
+                if eff_cost > rem_gold:
                     continue
-                rem_gold -= s_obj.cost
+                rem_gold -= eff_cost
             actions.append({"type": "buy", "slot": slot, "reason": f"[{phase.value}] 购入 {s_obj.name}"})
         if actions:
             return {"actions": actions}
@@ -873,6 +898,62 @@ class JadeFarmStateMachine:
             return {"actions": [{"type": "click", "mark": m_ok, "reason": "确认补给选择"}]}
         return self._pause("补给界面未识别到可选补给组与确认按钮，已暂停")
 
+    def _score_encounter(self, view: GameView, card: ChoiceCard) -> int:
+        text = f"{card.title} {card.desc}"
+        score = 0
+        if ITEM_PERFECT_PROJECTOR in text:
+            score += 5000
+        elif "财富宝钻" in text:
+            score += 2500
+        elif "红钻" in text or "蓝钻" in text or "星徽" in text:
+            score += 600
+        if "金币" in text:
+            # 早期过渡 / 未拿到 3 星翡翠 / 血量较低时优先选最左侧低难度的金币遭遇
+            score += 400 if (not self.ctx.jade_3star_done or (view.hp is not None and view.hp <= 70)) else 120
+        if "武装箱" in text or "秘典" in text or "投影仪" in text:
+            score += 260
+        for k in ECONOMY_KEYWORDS:
+            if k in text:
+                score += 40
+        # 若两项都不匹配关键词，默认偏左侧（遭遇其一，难度更低更稳）
+        if card.mark is not None:
+            score -= card.mark
+        return score
+
+    def _handle_encounter_choice(self, view: GameView) -> dict[str, Any]:
+        if view.choices:
+            scored = sorted(view.choices, key=lambda c: self._score_encounter(view, c), reverse=True)
+            best = scored[0]
+            # 上一步已点过该卡且仍停在遭遇界面（例如截图里该卡已高亮选中）时，直接点「选择」避免反复空点卡片
+            lt = view.last_tool_text or ""
+            already_clicked_card = bool(re.search(rf"点击「{re.escape(best.title)}」", lt))
+            if already_clicked_card and not view.confirm_grey:
+                m_sel = view.mark_of(r"^选择$")
+                if m_sel is not None:
+                    return {"actions": [{"type": "click", "mark": m_sel, "reason": f"确认进入遭遇：{best.title}"}]}
+                return {"actions": [{"type": "click_text", "text": "选择", "reason": f"确认进入遭遇：{best.title}"}]}
+            if best.mark is not None:
+                return {
+                    "actions": [
+                        {"type": "click", "mark": best.mark, "reason": f"选中遭遇奖励：{best.title}"},
+                        {"type": "wait", "seconds": 0.35, "reason": "等待遭遇「选择」按钮激活"},
+                        {"type": "click_text", "text": "选择", "reason": f"确认进入遭遇：{best.title}"},
+                    ]
+                }
+            return {
+                "actions": [
+                    {"type": "click_text", "text": best.title, "reason": f"选中遭遇奖励：{best.title}"},
+                    {"type": "wait", "seconds": 0.35, "reason": "等待遭遇「选择」按钮激活"},
+                    {"type": "click_text", "text": "选择", "reason": f"确认进入遭遇：{best.title}"},
+                ]
+            }
+        if view.confirm_grey:
+            return self._pause("遭遇界面未识别到可选卡片，且「选择」按钮为灰色，已暂停防止空点")
+        m_sel = view.mark_of(r"^选择$")
+        if m_sel is not None:
+            return {"actions": [{"type": "click", "mark": m_sel, "reason": "确认遭遇选择"}]}
+        return self._pause("遭遇界面未识别到可选卡片与「选择」按钮，已暂停")
+
     def _handle_black_market(self, view: GameView) -> dict[str, Any]:
         # 优先购买「完美投影仪」
         m_proj = view.mark_of(ITEM_PERFECT_PROJECTOR)
@@ -953,11 +1034,17 @@ class JadeFarmStateMachine:
     def decide(self, view: GameView) -> tuple[str, dict[str, Any]]:
         self._sync_facts(view)
 
-        # 未知界面熔断
+        # 未知界面熔断：
+        # - `other` 可能是结算/重开淡入过场（如「放弃并结算」后的「挑战失败」帧），先等待最多 max_unknown_steps 步
+        # - 其它未适配界面仍立即暂停不乱点
         if view.screen and view.screen not in KNOWN_SCREENS:
             self.ctx.unknown_streak += 1
-            if self.ctx.unknown_streak >= 1:
-                return "act", self._wrap_decision(view, self._pause(f"遇到未适配界面 `{view.screen}`，暂停保留现场不乱点"))
+            if view.screen == "other" and self.ctx.unknown_streak < self.cfg.max_unknown_steps:
+                return "act", self._wrap_decision(
+                    view,
+                    {"actions": [{"type": "wait", "seconds": 1.5, "reason": f"等待过场动画结束 ({self.ctx.unknown_streak}/{self.cfg.max_unknown_steps})"}]},
+                )
+            return "act", self._wrap_decision(view, self._pause(f"遇到未适配界面 `{view.screen}`，暂停保留现场不乱点"))
         else:
             self.ctx.unknown_streak = 0
 
@@ -974,6 +1061,8 @@ class JadeFarmStateMachine:
         # 回到首页/模式页/难度页时清理上一次重开标志
         if view.screen in ("home", "mode_select", "difficulty") and self.ctx.want_restart:
             self.ctx.reset_run(keep_restarts=True)
+        elif view.screen in ("home", "difficulty") and self.ctx.last_node:
+            self.ctx.last_node = ""
 
         phase = self._update_phase(view)
 
@@ -986,6 +1075,8 @@ class JadeFarmStateMachine:
             res = self._handle_spotlight_choice(view)
         elif view.screen == "supply":
             res = self._handle_supply(view)
+        elif view.screen == "encounter_choice":
+            res = self._handle_encounter_choice(view)
         elif view.screen == "black_market":
             res = self._handle_black_market(view)
         elif view.screen == "prepare":

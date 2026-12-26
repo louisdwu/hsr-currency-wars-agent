@@ -328,7 +328,7 @@ def _parse_known_facts(text: str, view: GameView) -> None:
         s = line.strip().lstrip("-•* ").strip()
         if not s:
             continue
-        m_p = re.match(r"投资环境(?:\s*[:：]\s*|\s+)([^（(\n,;，；]+)", s)
+        m_p = re.match(r"投资环境(?:\s*[:：]\s*|\s+)([^（(\n,;，；:：]+)", s)
         if m_p:
             view.portal = m_p.group(1).strip()
             continue
@@ -339,7 +339,13 @@ def _parse_known_facts(text: str, view: GameView) -> None:
                 if item and item not in view.augments:
                     view.augments.append(item)
             continue
-        m_comp = re.match(r"奇遇伙伴(?:\s*[:：]\s*|\s+)(.+)", s)
+        m_aug = re.match(r"投资策略\s+([^（(\n,;，；:：]+)", s)
+        if m_aug:
+            aug_name = m_aug.group(1).strip()
+            if aug_name and aug_name not in view.augments:
+                view.augments.append(aug_name)
+            continue
+        m_comp = re.match(r"(?:本局)?奇遇伙伴(?:\([^)]*\)|（[^）]*）)?(?:\s*[:：]\s*|\s+)(.+)", s)
         if m_comp:
             body = re.sub(r"[（(].*$", "", m_comp.group(1)).strip()
             for item in re.split(r"[、,，;；]", body):
@@ -347,7 +353,7 @@ def _parse_known_facts(text: str, view: GameView) -> None:
                 if item and item not in view.companions:
                     view.companions.append(item)
             continue
-        m_aff = re.match(r"(?:怪物词条|敌人词条)(?:\s*[:：]\s*|\s+)(.+)", s)
+        m_aff = re.match(r"(?:位面\s*\d+\s*的)?(?:怪物词条|敌人词条)(?:\s*[:：]\s*|\s+)(.+)", s)
         if m_aff:
             body = m_aff.group(1).strip()
             for item in re.split(r"[、,，;；]", body):
@@ -355,9 +361,18 @@ def _parse_known_facts(text: str, view: GameView) -> None:
                 if item and item not in view.affixes:
                     view.affixes.append(item)
             continue
-        m_sp = re.search(r"主角光环[:：]\s*([^（(]+?)\s*[→\-—:：]\s*([^（(;\n,，]+)", s)
+        # 兼容两种格式：
+        # 1) cwagent 实际输出：主角光环 社交达人 → 知更鸟•晴歌(1-9 选择):...
+        # 2) 旧/简写格式：主角光环: 知更鸟•晴歌 → 社交达人
+        m_sp = re.search(r"主角光环(?:\s*[:：]\s*|\s+)([^（(→\n]+?)\s*[→\-—]\s*([^（(;\n,，:：]+)", s)
         if m_sp:
-            pair = (m_sp.group(1).strip(), m_sp.group(2).strip())
+            left = m_sp.group(1).strip()
+            right = m_sp.group(2).strip()
+            # 统一存为 (owner, spotlight_name)
+            if is_social_spotlight(left) or ("•" in right or "知更鸟" in right or "那刻夏" in right or "翡翠" in right):
+                pair = (right, left)
+            else:
+                pair = (left, right)
             if pair not in view.spotlights:
                 view.spotlights.append(pair)
         m_rs = re.search(r"重选(?:次数)?\s*[:：]?\s*(\d+)", s)
@@ -370,8 +385,10 @@ def _parse_known_facts(text: str, view: GameView) -> None:
 
 
 _CHOICE_SKIP_RE = re.compile(
-    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数)"
+    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度)"
 )
+_NOISE_LABEL_RE = re.compile(r"^[\s\-·•.,，。!?！？:;：；()（）]+$")
+_DIFFICULTY_LABEL_RE = re.compile(r"^[\s\-·•—]*难度[\s\-·•—]*$")
 
 
 def _extract_entry_descs(text: str, prefix: str) -> list[tuple[str, str]]:
@@ -478,15 +495,77 @@ def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
                 continue
             view.choices.append(ChoiceCard(title=title, desc=desc, raw=s))
 
-    # 3) 兜底：从 marks 中过滤出卡片标题（排除按钮/图例/碎片字）
+    # 3) 兜底：从 marks 中过滤出卡片标题（排除按钮/图例/碎片字/遭遇 UI 标签）
     if not view.choices and view.marks:
         for idx, label in sorted(view.marks.items()):
             clean = label.strip()
-            if not clean or _CHOICE_SKIP_RE.search(clean):
+            if not clean or _CHOICE_SKIP_RE.search(clean) or _NOISE_LABEL_RE.match(clean) or _DIFFICULTY_LABEL_RE.match(clean):
+                continue
+            if len(clean) <= 1:
                 continue
             if len(clean) <= 2 and re.search(r"[。，、,.!?]$", clean):
                 continue
             view.choices.append(ChoiceCard(title=clean, mark=idx, raw=clean))
+
+
+def _slice_screen_block(chunk: str) -> str:
+    cut = -1
+    for header in ("## 当前界面", "## 现在的界面"):
+        pos = chunk.rfind(header)
+        if pos > cut:
+            cut = pos
+    return chunk[cut:] if cut >= 0 else chunk
+
+
+def _chunk_screen(chunk: str) -> str:
+    m = re.search(r"程序判断的界面类型\s*[:：]\s*([a-zA-Z0-9_]+)", chunk)
+    return m.group(1).strip() if m else ""
+
+
+def _parse_hud_and_zones(text: str, view: GameView) -> None:
+    """将单个界面块里的 HUD 与站位/商店/装备/道具增量写入 GameView。"""
+    m_node = re.search(r"节点\s*(\d+)\s*-\s*(\d+)", text)
+    if m_node:
+        view.plane = int(m_node.group(1))
+        view.node = f"{m_node.group(1)}-{m_node.group(2)}"
+    m_hp = re.search(r"小队生命\s*(?:最后确认\s*)?(\d+)", text)
+    if m_hp:
+        view.hp = int(m_hp.group(1))
+    m_gold = re.search(r"金币\s*(?:最后确认\s*)?(\d+)", text)
+    if m_gold:
+        view.gold = int(m_gold.group(1))
+    m_lv = re.search(r"等级\s*(\d+)", text)
+    if m_lv:
+        view.level = int(m_lv.group(1))
+    m_exp = re.search(r"经验\s*(\d+)\s*/\s*(\d+)", text)
+    if m_exp:
+        view.exp_cur = int(m_exp.group(1))
+        view.exp_need = int(m_exp.group(2))
+    m_pop = re.search(r"上场\s*(\d+)\s*/\s*(\d+)", text)
+    if m_pop:
+        view.pop_cur = int(m_pop.group(1))
+        view.pop_cap = int(m_pop.group(2))
+
+    for line in text.splitlines():
+        s = line.strip().lstrip("-•* ").strip()
+        if s.startswith(("前台:", "前台：")):
+            _, body = re.split(r"[:：]", s, maxsplit=1)
+            view.front = _parse_zone_line("front", body)
+        elif s.startswith(("后台:", "后台：")):
+            _, body = re.split(r"[:：]", s, maxsplit=1)
+            view.back = _parse_zone_line("back", body)
+        elif s.startswith(("备战席:", "备战席：")):
+            _, body = re.split(r"[:：]", s, maxsplit=1)
+            view.bench = _parse_zone_line("bench", body)
+        elif s.startswith("商店"):
+            rc, fr, slots = _parse_shop_line(s)
+            view.refresh_cost = rc
+            view.free_refreshes = fr
+            view.shop = slots
+        elif s.startswith("装备栏"):
+            view.equipment = _parse_equipment_line(s)
+        elif s.startswith("道具栏"):
+            view.items = _parse_items_line(s)
 
 
 def parse_messages(messages: list[dict[str, Any]]) -> GameView:
@@ -537,54 +616,39 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         m_pr2 = re.search(r"剩余次数\s*[:：]\s*(\d+)", latest_text)
         if m_pr2:
             view.portal_refresh_left = int(m_pr2.group(1))
-    view.confirm_grey = "「确认」按钮现在是灰色的" in latest_text
-    if not view.confirm_grey and "没再列出" in latest_text and "「确认」按钮现在是灰色的" in full_text:
+
+    # 灰置确认按钮：从本轮判断，若本轮提示「和上一轮相同,没再列出」且未在「相比上一轮已移除」中移除则沿用
+    confirm_grey_re = re.compile(r"「(?:确认|选择|确认选择)」按钮现在是灰色的")
+    removed_line = ""
+    for line in latest_text.splitlines():
+        if line.startswith("(相比上一轮已移除:"):
+            removed_line += line
+    if confirm_grey_re.search(latest_text):
+        view.confirm_grey = True
+    elif (
+        "没再列出" in latest_text
+        and not re.search(r"(确认|选择).*灰", removed_line)
+        and confirm_grey_re.search(full_text)
+    ):
         view.confirm_grey = True
 
-    # 节点 / 血量 / 金币 / 等级 / 经验 / 上场
-    m_node = re.search(r"节点\s*(\d+)\s*-\s*(\d+)", latest_text)
-    if m_node:
-        view.plane = int(m_node.group(1))
-        view.node = f"{m_node.group(1)}-{m_node.group(2)}"
-    m_hp = re.search(r"小队生命\s*(\d+)", latest_text)
-    if m_hp:
-        view.hp = int(m_hp.group(1))
-    m_gold = re.search(r"金币\s*(\d+)", latest_text)
-    if m_gold:
-        view.gold = int(m_gold.group(1))
-    m_lv = re.search(r"等级\s*(\d+)", latest_text)
-    if m_lv:
-        view.level = int(m_lv.group(1))
-    m_exp = re.search(r"经验\s*(\d+)\s*/\s*(\d+)", latest_text)
-    if m_exp:
-        view.exp_cur = int(m_exp.group(1))
-        view.exp_need = int(m_exp.group(2))
-    m_pop = re.search(r"上场\s*(\d+)\s*/\s*(\d+)", latest_text)
-    if m_pop:
-        view.pop_cur = int(m_pop.group(1))
-        view.pop_cap = int(m_pop.group(2))
-
-    # 解析站位、商店、装备、道具
-    for line in latest_text.splitlines():
-        s = line.strip().lstrip("-•* ").strip()
-        if s.startswith(("前台:", "前台：")):
-            _, body = re.split(r"[:：]", s, maxsplit=1)
-            view.front = _parse_zone_line("front", body)
-        elif s.startswith(("后台:", "后台：")):
-            _, body = re.split(r"[:：]", s, maxsplit=1)
-            view.back = _parse_zone_line("back", body)
-        elif s.startswith(("备战席:", "备战席：")):
-            _, body = re.split(r"[:：]", s, maxsplit=1)
-            view.bench = _parse_zone_line("bench", body)
-        elif s.startswith("商店"):
-            rc, fr, slots = _parse_shop_line(s)
-            view.refresh_cost = rc
-            view.free_refreshes = fr
-            view.shop = slots
-        elif s.startswith("装备栏"):
-            view.equipment = _parse_equipment_line(s)
-        elif s.startswith("道具栏"):
-            view.items = _parse_items_line(s)
+    # 同一界面内的多轮 delta 合并：按旧→新应用 HUD/站位/商店/装备/道具，避免 view_delta 省略导致前台/后台被清空
+    same_screen_chunks: list[str] = []
+    for chunk in reversed(state_chunks):
+        block = _slice_screen_block(chunk)
+        sc = _chunk_screen(block)
+        if sc and view.screen and sc != view.screen:
+            break
+        same_screen_chunks.append(block)
+    for block in reversed(same_screen_chunks):
+        _parse_hud_and_zones(block, view)
+        rem = re.search(r"\(相比上一轮已移除:([^)]*)\)", block)
+        if rem:
+            rem_text = rem.group(1)
+            if "装备栏" in rem_text and "装备栏:" not in block and "装备栏：" not in block:
+                view.equipment = []
+            if "道具栏" in rem_text and "道具栏:" not in block and "道具栏：" not in block:
+                view.items = []
 
     # 解析最新截图标号（同回合后续轮次省略时，从 full_text 最近一次回填）
     if "## 截图标号" in latest_text:

@@ -28,6 +28,15 @@
 > [!NOTE]
 > 项目处于开发阶段:已能在 Windows 上全自动打完整局,识别和决策仍在持续改进,胜率不做保证。
 
+> [!IMPORTANT]
+> **当前分支说明(`custom/rulebot`)**:本分支基于上游 [64673a/hsr-currency-wars-agent](https://github.com/64673a/hsr-currency-wars-agent) 维护,额外内嵌了纯规则决策引擎 **`src/cwagent/rulebot/`**(进程内运行,无需额外端口或外部服务)。
+>
+> - **定位**:RuleBot 仅用于**给新账号打前面的低端局**(零 token 消耗);高难、高分段或更高胜率要求请直接使用 LLM(或通过 MCP 接入外部 agent)。
+> - **启用方式**:模型档案的 `format` 设为 `rulebot`,或 `model` 设为 `cw-rule-bot` / `builtin:rulebot` / `rulebot`。
+> - **与上游分离**:上游核心改动控制在极少数接入点(`config.py`、`llm/client.py`、`loop.py`、`entry.py`、`live.py`、`battle_watch.py`、`server/app.py`),通用修复会单独切分支向 `upstream/main` 提交 PR,排除 RuleBot 与个人脚本。
+> - **个人工具**:`scripts/start-cw-rulebot.bat`、`scripts/close_starrail.ps1`、`scripts/analyze_runs.py` 仅供本分支自用;含本机环境的运维文档仅保存在本地 `local/`(已忽略,不入库)。
+> - **测试**:`python -m unittest tests/test_rulebot.py -v`(不含 `pydantic` 时会跳过 2 项适配器集成测试)。
+
 ## 目录
 
 - [特性](#特性)

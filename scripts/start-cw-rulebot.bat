@@ -18,9 +18,9 @@ cd /d "%ROOT%"
 title hsr-currency-wars-agent (RuleBot) - http://127.0.0.1:8770
 echo ============================================================
 echo   hsr-currency-wars-agent (custom/rulebot)
-echo   项目目录: %ROOT%
-echo   Web 面板: http://127.0.0.1:8770
-echo   (进程内纯规则决策, 无需再单独启动 rule_server.py)
+echo   Project dir: %ROOT%
+echo   Web UI:      http://127.0.0.1:8770
+echo   (in-process RuleBot, no standalone rule_server.py needed)
 echo ============================================================
 "%ROOT%\python\python.exe" -X utf8 -m cwagent serve
 pause

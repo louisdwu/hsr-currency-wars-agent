@@ -81,6 +81,7 @@ KNOWN_SCREENS = frozenset((
     "spotlight_info",
     "spotlight_replace",
     "black_market",
+    "rail_shop",
     "difficulty",
     "home",
     "mode_select",
@@ -1776,6 +1777,17 @@ class JadeFarmStateMachine:
             res = self._handle_encounter_choice(view)
         elif view.screen == "black_market":
             res = self._handle_black_market(view)
+        elif view.screen == "rail_shop":
+            res = {
+                "actions": [
+                    {
+                        "type": "click",
+                        "x": BLACK_MARKET_CLOSE[0],
+                        "y": BLACK_MARKET_CLOSE[1],
+                        "reason": "关闭开拓商店返回备战（jade_farm 不使用开拓银轨商店）",
+                    }
+                ]
+            }
         elif view.screen == "prepare":
             if phase == JadePhase.ROLL_JADE_3STAR:
                 res = self._prepare_roll_jade(view)

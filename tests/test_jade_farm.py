@@ -2724,6 +2724,17 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             self.assertEqual(summary["spotlight_rerolls"], 1)
 
 
+    def test_rail_shop_closes_safely(self) -> None:
+        msg = (
+            "## 当前界面\n程序判断的界面类型:rail_shop\n"
+            "## 截图标号\n1=备战阶段;2=44;3=1-3;12=全部刷新;33=出战\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, out = sm.decide(parse_messages([{"role": "user", "content": msg}]))
+        self.assertEqual(out["actions"][0]["type"], "click")
+        self.assertAlmostEqual(out["actions"][0]["x"], 0.006)
+        self.assertAlmostEqual(out["actions"][0]["y"], 0.011)
+
     def test_tea_break_always_picks_right_heal(self) -> None:
         # 20261226-210029 1-8 实机回放：幕后茶歇左侧「狼的诱惑/聊一聊」，右侧「享用茶歇/摇一摇/回复20小队生命值」
         main = (

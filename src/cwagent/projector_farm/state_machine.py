@@ -145,7 +145,6 @@ class ProjectorContext:
     pending_buy_gold_before: int | None = None
     pending_refresh: bool = False
     pending_refresh_gold_before: int | None = None
-    close_market_after_buy: bool = False
     market_needs_refresh: bool = False
     cycle_refresh_spend: int = 0
     refresh_cost: int | None = None
@@ -225,8 +224,8 @@ class ProjectorFarmStateMachine:
             elif before is not None and gold is not None:
                 if before - gold >= max(1, int(self.cfg.projector_bundle_cost) - 2):
                     ctx.bought_bundles += 1
-                    ctx.close_market_after_buy = True
-                    ctx.market_needs_refresh = False
+                    # 刚买完这一格已售罄：还在黑市里就继续刷新轮换商品再买，直到金币不足一包
+                    ctx.market_needs_refresh = True
                     ctx.market_blocked = False
                     ctx.cycle_refresh_spend = 0
                 else:
@@ -238,8 +237,7 @@ class ProjectorFarmStateMachine:
             else:
                 # 读不到金币时，没有失败提示就按购买成功处理
                 ctx.bought_bundles += 1
-                ctx.close_market_after_buy = True
-                ctx.market_needs_refresh = False
+                ctx.market_needs_refresh = True
                 ctx.market_blocked = False
                 ctx.cycle_refresh_spend = 0
             return
@@ -415,21 +413,9 @@ class ProjectorFarmStateMachine:
         ctx = self.ctx
         if ctx.pause_reason:
             return self._pause(ctx.pause_reason)
-        # 身上已有投影仪且不是刚买完：先关黑市去用
-        if self.cfg.close_market_before_use and not ctx.close_market_after_buy and _projector_count(view) > 0:
-            return {
-                "actions": [
-                    {
-                        "type": "click",
-                        "x": BLACK_MARKET_CLOSE[0],
-                        "y": BLACK_MARKET_CLOSE[1],
-                        "reason": "已有完美投影仪，先关闭黑市回备战复制阿哈",
-                    }
-                ]
-            }
-        if ctx.close_market_after_buy:
-            ctx.close_market_after_buy = False
-            ctx.market_needs_refresh = True
+        bundle_cost = int(self.cfg.projector_bundle_cost)
+        # 一直刷新轮换商品、买完美投影仪，直到金币不足一包 → 关闭黑市回备战复制阿哈换钱
+        if gold is not None and gold < bundle_cost:
             return {
                 "actions": [
                     {
@@ -437,8 +423,8 @@ class ProjectorFarmStateMachine:
                         "x": BLACK_MARKET_CLOSE[0],
                         "y": BLACK_MARKET_CLOSE[1],
                         "reason": (
-                            f"已经买到完美投影仪（第 {ctx.bought_bundles} 包），关闭黑市回备战复制阿哈换钱"
-                            f"（当前金币 {gold}）"
+                            f"金币 {gold} 不足一包 {bundle_cost} 金，停止买投影仪，关闭黑市回备战复制阿哈换钱"
+                            f"（本轮已买 {ctx.bought_bundles} 包）"
                         ),
                     }
                 ]
@@ -464,7 +450,7 @@ class ProjectorFarmStateMachine:
                         "type": "click",
                         "mark": rmark,
                         "reason": (
-                            f"刷新黑市轮换商品找完美投影仪"
+                            f"点击「刷新轮换商品」刷新黑市轮换商品找完美投影仪"
                             f"（本周期刷新已花 {ctx.cycle_refresh_spend}/{budget or '∞'} 金，单次 {ctx.refresh_cost if ctx.refresh_cost is not None else '未知'} 金）"
                         ),
                     }
@@ -476,16 +462,12 @@ class ProjectorFarmStateMachine:
             if act is not None:
                 return act
             if rmark is None:
-                return self._pause("已买完并关闭过一包投影仪，但黑市界面找不到「刷新轮换商品」按钮/标号，无法补货")
+                return self._pause("黑市界面找不到「刷新轮换商品」按钮/标号，无法继续刷新轮换商品")
             return self._pause(
                 f"刷新黑市会超过单包利润（周期已花 {ctx.cycle_refresh_spend}，单次约 {cost}，利润上限 {budget}），已暂停避免亏钱"
             )
 
         if pmark is not None:
-            if gold is not None and gold < int(self.cfg.projector_bundle_cost):
-                return self._pause(
-                    f"黑市有完美投影仪但金币 {gold} 不足 {self.cfg.projector_bundle_cost} 金，无法购买"
-                )
             ctx.pending_buy = True
             ctx.pending_buy_gold_before = gold
             return {
@@ -494,14 +476,14 @@ class ProjectorFarmStateMachine:
                         "type": "click",
                         "mark": pmark,
                         "reason": (
-                            f"购买黑市轮换商品的完美投影仪（{self.cfg.projector_bundle_cost} 金 "
+                            f"购买黑市轮换商品的完美投影仪（{bundle_cost} 金 "
                             f"{self.cfg.projectors_per_bundle} 个，第 {ctx.bought_bundles + 1} 包；当前金币 {gold}）"
                         ),
                     }
                 ]
             }
 
-        # 没有完美投影仪：刷新轮换商品
+        # 没有完美投影仪：继续点「刷新轮换商品」
         act = _refresh_action()
         if act is not None:
             return act
@@ -509,7 +491,7 @@ class ProjectorFarmStateMachine:
             return self._pause(
                 f"黑市没有完美投影仪，且继续刷新会超过单包利润（周期已花 {ctx.cycle_refresh_spend}，单次约 {cost}，利润 {budget}），已暂停"
             )
-        return self._pause("黑市界面既没有完美投影仪也没有刷新按钮，已暂停请人工确认黑市商品")
+        return self._pause("黑市界面既没有完美投影仪也没有「刷新轮换商品」按钮，已暂停请人工确认黑市商品")
 
     # ------------------------------------------------------------ 对外入口
     def decide(self, view: GameView) -> tuple[str, dict[str, Any]]:

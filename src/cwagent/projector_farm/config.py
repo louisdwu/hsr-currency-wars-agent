@@ -22,7 +22,6 @@ class ProjectorFarmConfig:
     projectors_per_bundle: int = 3       # 一包给的投影仪数量
     max_screen_streak: int = 8           # 同屏同动作连续次数熔断
     max_drag_failures: int = 2           # 拖投影仪失败达到次数后暂停
-    close_market_before_use: bool = True  # 黑市买完先关闭面板再使用投影仪
     # 黑市入口是「黑市主理人」羁绊右边的图标（没有可 OCR 的文字标号）；
     # 默认坐标按 1280x720 实机截图换算（中心约 (163,176)），可在 data/projector_farm.yaml 覆盖
     open_market_xy: tuple[float, float] | None = (0.127, 0.244)

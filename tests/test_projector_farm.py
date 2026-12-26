@@ -230,7 +230,7 @@ class ProjectorFarmParsingAndBasicTests(unittest.TestCase):
 
 
 class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
-    def test_black_market_buy_close_use_refresh_cycle(self) -> None:
+    def test_black_market_keeps_refreshing_and_buying_until_broke_then_copies(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
         # 1) 备战界面打开黑市
         _, ta = sm.decide(view(prep_msg(gold=20, items=0)))
@@ -240,33 +240,37 @@ class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
         _, ta = sm.decide(view(market_msg(gold=20)))
         self.assertEqual(ta["actions"][0]["type"], "click")
         self.assertEqual(ta["actions"][0]["mark"], 2)
-        # 3) 购买成功（金币 20→11），关闭黑市
+        # 3) 购买成功（金币 20→11），还在黑市：马上点「刷新轮换商品」继续买
         _, ta = sm.decide(view(market_msg(gold=11)))
         self.assertEqual(ta["actions"][0]["type"], "click")
-        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
-        self.assertEqual(sm.ctx.bought_bundles, 1)
-        self.assertTrue(sm.ctx.market_needs_refresh)
-        # 4) 回到备战用投影仪
-        _, ta = sm.decide(view(prep_msg(gold=11, items=3)))
-        self.assertEqual(ta["actions"][0]["type"], "drag")
-        # 用完 3 个投影仪后回备战，金币 26，重新打开黑市
-        _, ta = sm.decide(view(prep_msg(gold=26, items=0)))
-        self.assertEqual(ta["actions"][0]["type"], "click")
-        self.assertEqual(ta["actions"][0]["mark"], 1)
-        # 5) 再次进黑市：先刷新轮换商品（标号 4）
-        _, ta = sm.decide(view(market_msg(gold=26)))
-        self.assertEqual(ta["actions"][0]["type"], "click")
         self.assertEqual(ta["actions"][0]["mark"], 4)
-        # 6) 刷新花 1 金（26→25），再买投影仪
-        _, ta = sm.decide(view(market_msg(gold=25)))
-        self.assertEqual(sm.ctx.refresh_cost, 1)
-        self.assertEqual(sm.ctx.cycle_refresh_spend, 1)
+        self.assertIn("刷新轮换商品", ta["actions"][0]["reason"])
+        self.assertEqual(sm.ctx.bought_bundles, 1)
+        # 4) 刷新免费（11→11），再次出现完美投影仪 -> 继续买
+        _, ta = sm.decide(view(market_msg(gold=11)))
         self.assertEqual(ta["actions"][0]["type"], "click")
         self.assertEqual(ta["actions"][0]["mark"], 2)
-        # 7) 再次买成功（25→16）
-        _, ta = sm.decide(view(market_msg(gold=16)))
+        # 5) 买到第 2 包后金币 11→2，不足 9 金：关闭黑市回备战复制阿哈
+        _, ta = sm.decide(view(market_msg(gold=2)))
         self.assertEqual(sm.ctx.bought_bundles, 2)
+        self.assertEqual(ta["actions"][0]["type"], "click")
         self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+        self.assertIn("不足一包", ta["actions"][0]["reason"])
+        # 6) 回备战用攒下的投影仪复制阿哈
+        _, ta = sm.decide(view(prep_msg(gold=2, items=6)))
+        self.assertEqual(ta["actions"][0]["type"], "drag")
+
+    def test_refresh_cost_counts_against_profit_during_multi_buy(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        # 买完一包后刷新扣 1 金，继续买；周期刷新花费重置
+        sm.decide(view(prep_msg(gold=20, items=0)))
+        sm.decide(view(market_msg(gold=20)))                    # 买第 1 包
+        _, ta = sm.decide(view(market_msg(gold=11)))            # 刷新
+        self.assertEqual(ta["actions"][0]["mark"], 4)
+        _, ta = sm.decide(view(market_msg(gold=10)))            # 刷新花 1 金
+        self.assertEqual(sm.ctx.refresh_cost, 1)
+        self.assertEqual(sm.ctx.cycle_refresh_spend, 1)
+        self.assertEqual(ta["actions"][0]["mark"], 2)           # 再买
 
     def test_refresh_no_projector_keeps_refreshing_until_budget(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
@@ -308,18 +312,22 @@ class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
         self.assertEqual(ta["actions"][0]["type"], "pause")
         self.assertIn("购买完美投影仪失败", ta["actions"][0]["reason"])
 
-    def test_black_market_close_when_already_holding_projectors(self) -> None:
+    def test_black_market_with_items_keeps_buying_until_gold_low(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
-        # 黑市面板开着但道具栏已有投影仪 -> 先关黑市
         msg = (
             "## 当前界面\n程序判断的界面类型:black_market\n"
-            "节点 3-4,小队生命 70,金币 20,等级 10,经验 0/80,上场 12/12\n"
+            "节点 3-4,小队生命 70,金币 {gold},等级 10,经验 0/80,上场 12/12\n"
             "道具栏(从右往左):完美投影仪×2(0.961,0.152)\n"
             "## 截图标号\n1=完美投影仪;2=刷新轮换商品\n"
         )
-        _, ta = sm.decide(view(msg))
+        # 身上已有投影仪但金币还够：继续买完美投影仪，直到金币不足一包
+        _, ta = sm.decide(view(msg.format(gold=20)))
         self.assertEqual(ta["actions"][0]["type"], "click")
-        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+        self.assertEqual(ta["actions"][0]["mark"], 1)
+        # 金币不足 9 金：关闭黑市回备战复制阿哈
+        _, ta2 = sm.decide(view(msg.format(gold=5)))
+        self.assertEqual(ta2["actions"][0]["type"], "click")
+        self.assertAlmostEqual(ta2["actions"][0]["x"], 0.006)
 
     def test_config_loader_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -926,9 +926,13 @@ class JadeFarmStateMachine:
 
         actions: list[dict[str, Any]] = []
         used_bench: set[int] = set()
+        deployed_names: set[str] = {norm_name(u.name) for u in view.board_units() if u.name}
 
         def pick_best(prefer_front: bool) -> UnitSlot | None:
-            pool = [u for u in bench_cands if u.index not in used_bench]
+            pool = [
+                u for u in bench_cands
+                if u.index not in used_bench and norm_name(u.name) not in deployed_names
+            ]
             if not pool:
                 return None
             def key(u: UnitSlot) -> tuple[int, int, int, int]:
@@ -955,6 +959,8 @@ class JadeFarmStateMachine:
             if chosen is not None:
                 target = empty_front.pop(0)
                 used_bench.add(chosen.index)
+                if chosen.name:
+                    deployed_names.add(norm_name(chosen.name))
                 actions.append({
                     "type": "move",
                     "zone": "bench",
@@ -966,9 +972,12 @@ class JadeFarmStateMachine:
                 if free_pop > 0:
                     free_pop -= 1
 
-        # 2) 按剩余空闲人口继续上场（水鸟与前排优先）
+        # 2) 按剩余空闲人口继续上场（水鸟与前排优先；跳过场上已有同名角色）
         while free_pop > 0 and len(actions) < max_moves:
-            pool = [u for u in bench_cands if u.index not in used_bench]
+            pool = [
+                u for u in bench_cands
+                if u.index not in used_bench and norm_name(u.name) not in deployed_names
+            ]
             if not pool:
                 break
             pool.sort(key=self._deploy_priority, reverse=True)
@@ -986,6 +995,8 @@ class JadeFarmStateMachine:
             else:
                 break
             used_bench.add(chosen.index)
+            if chosen.name:
+                deployed_names.add(norm_name(chosen.name))
             actions.append({
                 "type": "move",
                 "zone": "bench",
@@ -1037,7 +1048,8 @@ class JadeFarmStateMachine:
         # 2b) 找主角光环阶段若水鸟仍在备战席且满人口，将其与场上最低优先级非核心卡交换上场
         if phase == JadePhase.FIND_WATER_BIRD_SPOTLIGHT:
             wb = self._find_water_bird(view)
-            if wb is not None and wb.zone == "bench":
+            board_has_wb = any(is_water_bird(u.name) for u in view.board_units())
+            if wb is not None and wb.zone == "bench" and not board_has_wb:
                 swap_cands = [
                     u for u in view.board_units()
                     if not u.fixed

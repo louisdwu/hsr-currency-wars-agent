@@ -1743,6 +1743,65 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         finally:
             engine._MACHINE = prev
 
+    def test_auto_deploy_skips_duplicate_same_name_units(self) -> None:
+        # 20261226-163039 step 14-15 回放：备战席有两张「忘归人」，不能重复上阵触发「无法上阵同名角色」
+        # Case A (step 14): 场上空，备战席 [1: 椒丘(前台), 2: 忘归人(前后台), 3: 忘归人(前后台), 4: 黑天鹅(后台)]，上场 0/3
+        msg_step14 = (
+            "## 整局已知事实\n- 投资环境 彩虹时代:这局的投资策略均为棱彩品质。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 0,等级 3,经验 0/4,上场 0/3\n"
+            "- 前台:1号(空);2号(空);3号(空);4号(空)\n"
+            "- 后台:1号(空);2号(空);3号(空);4号(空)\n"
+            "- 备战席:1号 椒丘 1星(1费、前台);2号 忘归人 1星(1费、前后台);3号 忘归人 1星(1费、前后台);4号 黑天鹅 1星(1费、后台)\n"
+            "商店(刷新2金币):1号(空);2号(空);3号(空);4号(空);5号(空)\n"
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        v14 = parse_messages([{"role": "user", "content": msg_step14}])
+        _, out14 = sm.decide(v14)
+        acts14 = out14["actions"]
+        self.assertEqual(len(acts14), 3)
+        self.assertTrue(all(a["type"] == "move" for a in acts14))
+        by_idx = {u.index: u.name for u in v14.bench_units()}
+        deployed_names = [by_idx[a["index"]] for a in acts14]
+        self.assertEqual(len(deployed_names), len(set(deployed_names)))
+        self.assertEqual(set(deployed_names), {"椒丘", "忘归人", "黑天鹅"})
+        self.assertEqual(acts14[0]["to_zone"], "front")
+        self.assertEqual(acts14[0]["index"], 1)  # 椒丘(前台)先上前台
+        black_swan_act = next(a for a in acts14 if by_idx[a["index"]] == "黑天鹅")
+        self.assertEqual(black_swan_act["to_zone"], "back")
+
+        # Case B (step 15): 前台已有 [椒丘, 忘归人]，备战席 [3: 忘归人, 4: 黑天鹅]，上场 2/3 -> 必须上黑天鹅到 back[1]
+        msg_step15 = (
+            "## 整局已知事实\n- 投资环境 彩虹时代:这局的投资策略均为棱彩品质。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 0,等级 3,经验 0/4,上场 2/3\n"
+            "- 前台:1号 椒丘 1星(1费、前台);2号 忘归人 1星(1费、前后台);3号(空);4号(空)\n"
+            "- 后台:1号(空);2号(空);3号(空);4号(空)\n"
+            "- 备战席:1号(空);2号(空);3号 忘归人 1星(1费、前后台);4号 黑天鹅 1星(1费、后台)\n"
+            "商店(刷新2金币):1号(空);2号(空);3号(空);4号(空);5号(空)\n"
+        )
+        v15 = parse_messages([{"role": "user", "content": msg_step15}])
+        _, out15 = sm.decide(v15)
+        acts15 = out15["actions"]
+        self.assertEqual(len(acts15), 1)
+        self.assertEqual(acts15[0]["type"], "move")
+        self.assertEqual(acts15[0]["index"], 4)  # 黑天鹅，绝不是 bench[3] 忘归人
+        self.assertEqual(acts15[0]["to_zone"], "back")
+        self.assertEqual(acts15[0]["to_index"], 1)
+
+        # Case C: 场上已无空余不同名角色时，不再重复尝试上阵同名备战卡
+        msg_dup_only = (
+            "## 整局已知事实\n- 投资环境 彩虹时代:这局的投资策略均为棱彩品质。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 0,等级 3,经验 0/4,上场 2/3\n"
+            "- 前台:1号 椒丘 1星(1费、前台);2号 忘归人 1星(1费、前后台);3号(空);4号(空)\n"
+            "- 后台:1号(空);2号(空);3号(空);4号(空)\n"
+            "- 备战席:3号 忘归人 1星(1费、前后台)\n"
+            "商店(刷新2金币):1号(空);2号(空);3号(空);4号(空);5号(空)\n"
+        )
+        _, out_dup = sm.decide(parse_messages([{"role": "user", "content": msg_dup_only}]))
+        self.assertEqual(out_dup["actions"][0]["type"], "ready")
+
 
 if __name__ == "__main__":
     unittest.main()

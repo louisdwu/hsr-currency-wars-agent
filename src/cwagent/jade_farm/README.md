@@ -63,7 +63,7 @@ enable_active_search: true
 sell_board_clutter_for_jade: true
 prefer_level_before_roll: 6
 enable_bench_toggle_sync: true
-max_restarts: 50
+max_restarts: 999
 ```
 
 ## 当前验证状态

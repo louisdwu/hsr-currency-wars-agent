@@ -184,7 +184,7 @@ class JadeFarmStateMachine:
                         "mark": pick.mark,
                         "reason": f"暂选「{pick.title}」进入备战后再按 Esc 退出重开：{reason}",
                     },
-                    {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
+                    {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"},
                     {
                         "type": "click_text",
                         "text": "确认",
@@ -199,7 +199,7 @@ class JadeFarmStateMachine:
                     "text": pick.title,
                     "reason": f"暂选「{pick.title}」进入备战后再按 Esc 退出重开：{reason}",
                 },
-                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
+                {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"},
                 {
                     "type": "click_text",
                     "text": "确认",
@@ -228,6 +228,14 @@ class JadeFarmStateMachine:
             return {"actions": [{"type": "click_text", "text": "放弃并结算", "reason": f"确认放弃并结算重开：{reason}"}]}
         if view.screen == "mode_resume":
             return {"actions": [{"type": "click", "x": ABANDON_POINT[0], "y": ABANDON_POINT[1], "reason": f"放弃旧局重开：{reason}"}]}
+        if view.screen == "prepare" and any(not s.empty for s in view.shop):
+            return {
+                "actions": [
+                    {"type": "key", "key": "esc", "reason": "关闭商店"},
+                    {"type": "wait", "seconds": 0.4, "reason": "等待商店关闭"},
+                    {"type": "key", "key": "esc", "reason": f"打开中断菜单放弃并结算重开：{reason}"},
+                ]
+            }
         return {"actions": [{"type": "key", "key": "esc", "reason": f"打开中断菜单放弃并结算重开：{reason}"}]}
 
     def _return_spotlight_to_restart(self, reason: str) -> dict[str, Any]:
@@ -439,14 +447,14 @@ class JadeFarmStateMachine:
             return {
                 "actions": [
                     {"type": "click", "mark": best.mark, "reason": f"选择投资环境：{best.title}"},
-                    {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
+                    {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"},
                     {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
                 ]
             }
         return {
             "actions": [
                 {"type": "click_text", "text": best.title, "reason": f"选择投资环境：{best.title}"},
-                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
+                {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"},
                 {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
             ]
         }

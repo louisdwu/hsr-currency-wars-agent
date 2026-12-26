@@ -97,7 +97,7 @@ class ProjectorFarmParsingAndBasicTests(unittest.TestCase):
         self.assertEqual(v.items[0].count, 2)
         self.assertEqual(v.items[1].name, "冶金炉")
 
-    def test_prepare_drag_copy_then_sell_copy(self) -> None:
+    def test_prepare_drag_never_sells_and_pauses_if_copy_remains(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
         _, ta = sm.decide(view(prep_msg(gold=20, items=3)))
         act = ta["actions"][0]
@@ -107,18 +107,28 @@ class ProjectorFarmParsingAndBasicTests(unittest.TestCase):
         self.assertAlmostEqual(act["x2"], 0.410)
         self.assertAlmostEqual(act["y2"], 0.451)
 
-        # 拖完后备战席出现 1 星阿哈复制体
+        # 拖完后备战席出现 1 星阿哈复制体：本模式禁止卖人，只会 wait 等游戏自动卖，绝不发 sell
         bench_copy = "1号 星神★阿哈 1星(5费、前台) (0.229,0.845);2号(空) (0.293,0.845)"
         _, ta2 = sm.decide(view(prep_msg(gold=20, items=2, bench=bench_copy)))
-        self.assertEqual(ta2["actions"][0]["type"], "sell")
-        self.assertEqual(ta2["actions"][0]["zone"], "bench")
-        self.assertEqual(ta2["actions"][0]["index"], 1)
+        self.assertEqual(ta2["actions"][0]["type"], "wait")
+        self.assertTrue(all(a["type"] != "sell" for a in ta2["actions"]))
+        # 等待后复制体还在（没有自动卖出）→ 暂停等人工，仍然不卖人
+        _, ta3 = sm.decide(view(prep_msg(gold=20, items=2, bench=bench_copy)))
+        self.assertEqual(ta3["actions"][0]["type"], "pause")
+        self.assertIn("禁止卖人", ta3["actions"][0]["reason"])
+        self.assertEqual(sm.ctx.copies_sold, 0)
 
-        # 卖完后复制体消失、金币 +5，接着拖下一个投影仪
-        _, ta3 = sm.decide(view(prep_msg(gold=25, items=2)))
-        self.assertEqual(ta3["actions"][0]["type"], "drag")
-        self.assertEqual(sm.ctx.copies_sold, 1)
-        self.assertEqual(sm.ctx.projectors_used, 1)
+    def test_sell_action_is_hard_blocked(self) -> None:
+        from unittest import mock
+
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        with mock.patch.object(
+            sm, "_decide_prepare",
+            return_value={"actions": [{"type": "sell", "zone": "bench", "index": 1, "reason": "测试"}]},
+        ):
+            _, ta = sm.decide(view(prep_msg(gold=20, items=0)))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertIn("禁止卖人", ta["actions"][0]["reason"])
 
     def test_drag_auto_sold_copy_gives_gold_without_bench_change(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())

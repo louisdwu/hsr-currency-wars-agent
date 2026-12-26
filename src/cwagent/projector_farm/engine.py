@@ -81,8 +81,6 @@ def _summarize_action(action: dict[str, Any]) -> str:
         return f"click:({action.get('x')},{action.get('y')})"
     if typ == "drag":
         return "drag:投影仪->阿哈"
-    if typ == "sell":
-        return f"sell:bench[{action.get('index', '?')}]"
     if typ == "pause":
         return f"pause:{reason[:60]}"
     return typ or "unknown"

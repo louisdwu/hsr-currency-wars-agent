@@ -140,8 +140,7 @@ def _view_gold(view: GameView) -> int | None:
 @dataclass
 class ProjectorContext:
     pending_drag: dict[str, Any] | None = None
-    pending_sell_index: int | None = None
-    pending_sell_gold_before: int | None = None
+    pending_copy_watch: dict[str, Any] | None = None
     pending_buy: bool = False
     pending_buy_gold_before: int | None = None
     pending_refresh: bool = False
@@ -288,13 +287,8 @@ class ProjectorFarmStateMachine:
                     )
                 return
             if new_idx:
-                bench_by_idx = {u.index: u for u in view.bench_units() if is_aha(u.name)}
-                target_idx = min(
-                    new_idx,
-                    key=lambda i: (bench_by_idx[i].stars if i in bench_by_idx else 9, i),
-                )
-                ctx.pending_sell_index = target_idx
-                ctx.pending_sell_gold_before = gold
+                # 本模式禁止卖人：复制体留给游戏自动卖出（只会等待一次，不产生任何 sell 动作）
+                ctx.pending_copy_watch = {"indices": new_idx, "gold_before": gold_before}
                 ctx.projectors_used += 1
                 ctx.drag_failures = 0
                 return
@@ -310,36 +304,36 @@ class ProjectorFarmStateMachine:
                 ctx.pause_reason = "使用完美投影仪后道具数量和备用席都没有变化，已暂停请人工确认"
             return
 
-        if ctx.pending_sell_index is not None:
+        if ctx.pending_copy_watch is not None:
             if screen != "prepare":
                 return
-            idx = ctx.pending_sell_index
-            before = ctx.pending_sell_gold_before
+            watch = ctx.pending_copy_watch
             bench_now = _bench_aha_indices(view)
-            sold = idx not in bench_now
+            watched = set(watch.get("indices") or [])
+            before = watch.get("gold_before")
             gained = before is not None and gold is not None and gold > before
-            if sold or gained:
+            if gained or not (watched & bench_now):
                 ctx.copies_sold += 1
                 ctx.drag_failures = 0
-            elif failed:
-                snippet = (view.last_tool_text or "").strip().splitlines()[-1][:120] if (view.last_tool_text or "").strip() else ""
-                ctx.pause_reason = f"出售备战席 {idx} 号阿哈复制体失败（{snippet or '出售未生效'}）"
-            ctx.pending_sell_index = None
-            ctx.pending_sell_gold_before = None
+                ctx.pending_copy_watch = None
+                return
+            ctx.pending_copy_watch = None
+            ctx.pause_reason = (
+                "复制后备战席仍留着阿哈复制体且没有自动卖出；本模式禁止卖人，"
+                "已暂停等你手动处理（确认游戏自动卖出/腾出位置后再继续）"
+            )
             return
 
     # ------------------------------------------------------------ 各界面决策
     def _decide_prepare(self, view: GameView, gold: int | None) -> dict[str, Any]:
         ctx = self.ctx
-        if ctx.pending_sell_index is not None:
-            idx = ctx.pending_sell_index
+        if ctx.pending_copy_watch is not None:
             return {
                 "actions": [
                     {
-                        "type": "sell",
-                        "zone": "bench",
-                        "index": idx,
-                        "reason": f"出售完美投影仪复制的 1 星阿哈（备战席 {idx} 号）换钱（第 {ctx.copies_sold + 1} 次）",
+                        "type": "wait",
+                        "seconds": 1.0,
+                        "reason": "复制体出现在备战席，等游戏自动卖出（本模式禁止卖人，不会发 sell）",
                     }
                 ]
             }
@@ -556,6 +550,12 @@ class ProjectorFarmStateMachine:
             res = self._pause(f"投影仪刷钱模式遇到未适配界面 `{screen}`，已暂停保留现场不乱点")
 
         actions = [a for a in (res.get("actions") or []) if isinstance(a, dict)]
+        # 硬保护：本模式只靠游戏自动卖出阿哈复制体，任何情况下都不允许主动卖人
+        if any(a.get("type") == "sell" for a in actions):
+            reason = "安全保护：本模式禁止卖人，检测到出售动作已拦截并暂停"
+            ctx.stopped = True
+            ctx.stop_reason = reason
+            return "act", self._wrap_decision(view, self._pause(reason))
         if any(a.get("type") == "pause" for a in actions):
             ctx.screen_streak = 0
             if not ctx.stop_reason:

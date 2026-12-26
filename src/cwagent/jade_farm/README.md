@@ -28,7 +28,7 @@ python3 -m cwagent.jade_farm codes
 1. **`reroll_start`**：开局挑选优质投资环境（`require_preferred_portal: false`，优先 `光环采购` / `提前登场` / `千星商会概念股` / `彩虹时代`，也接受官方 S2 经济/刷新/策略类环境），并检查禁用伙伴/词条（默认 `绷带猫`、`成长的烦恼`、`融资危机`）。均未出现且 `auto_restart: true` 时暂选卡片进备战再按 Esc 放弃并结算重开。
 2. **`transition`**：选定开局环境后立即离开 `reroll_start` 并恢复侦察。极简过渡保经济、提前购入千星成员与 `知更鸟•晴歌`，过滤同谐鸟 `知更鸟`；1-4 起若仍缺水鸟且金币高于光环保留线（`光环采购` 留 6 金，其余留 10 金）则主动刷新找水鸟；1-3 `strategy_choice` 未出 `采购专员•彩 / 金` 时先用完免费刷新，耗尽后按 `restart_on_first_strategy_miss: false` 选最佳经济/光环/千星/刷新卡继续推进。
 3. **`find_water_bird_spotlight`**：主角光环选择是核心门槛：
-   - 1 位面默认最多刷 `max_spotlight_rerolls_plane1`（`16`）次凹 `社交达人 / 社交大师`，`光环采购` 环境下自动提升至至少 `22` 次；
+   - 1 位面默认最多刷 `max_spotlight_rerolls_plane1`（`50`）次凹 `社交达人 / 社交大师`，`光环采购` 环境下自动提升至至少 `50` 次；
    - 若水鸟在备战席，点击「返回备战界面」`(0.922, 0.060)` 自动上场（最多 `max_spotlight_deploy_retries` 次）；
    - 若完全缺少水鸟，或 1 位面刷新预算耗尽（或金币不足 / 已过 1 位面）仍未出 `社交达人 / 社交大师`，按 `restart_on_spotlight_miss` 标记重开并返回备战按 Esc 放弃。
 4. **`survive_for_5_cost`**：拿到 `社交达人 / 社交大师` 后直接进入（无论是否已有 `采购专员`）：保持 `知更鸟•晴歌` 在场、高优购入并保护千星商会成员（追 3 星）、主动升至 `prefer_level_before_roll`（6 级）后刷新靠每 2 刷保底滚出千星成员与 `翡翠`；同时拿到 `采购专员` 与首个 5 费锚点后无缝升级为 `roll_jade_3star`。
@@ -61,7 +61,7 @@ preferred_portals: [光环采购, 提前登场, 千星商会概念股, 彩虹时
 accept_gold_specialist: true
 restart_on_first_strategy_miss: false
 restart_after_node_without_specialist: ""
-max_spotlight_rerolls_plane1: 16
+max_spotlight_rerolls_plane1: 50
 restart_on_spotlight_miss: true
 max_spotlight_deploy_retries: 2
 enable_active_search: true

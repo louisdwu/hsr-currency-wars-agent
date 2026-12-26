@@ -76,7 +76,7 @@ class JadeFarmConfig:
 
     # 过渡与主角光环
     transition_carry: str = "那刻夏"
-    max_spotlight_rerolls_plane1: int = 20  # 1 位面重投入凹社交达人/社交大师（光环采购下自动提升至 >=22）
+    max_spotlight_rerolls_plane1: int = 50  # 1 位面重投入凹社交达人/社交大师（光环采购下自动提升至 >=50）
     restart_on_spotlight_miss: bool = True  # 主角光环缺水鸟或刷光预算未出社交光环时立刻重开
     max_spotlight_deploy_retries: int = 2  # 光环界面发现水鸟在备战席时，返回备战上场的最大次数
 

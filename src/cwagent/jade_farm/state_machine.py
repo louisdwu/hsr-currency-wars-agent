@@ -580,9 +580,9 @@ class JadeFarmStateMachine:
                 break
 
         if not has_social_card:
-            # 还在 1 位面且还有预算 → 刷新光环卡（光环采购下提升上限到至少 22 次）
+            # 还在 1 位面且还有预算 → 刷新光环卡（光环采购下提升上限到至少 50 次）
             max_rerolls = (
-                max(self.cfg.max_spotlight_rerolls_plane1, 22)
+                max(self.cfg.max_spotlight_rerolls_plane1, 50)
                 if "光环采购" in view.portal
                 else self.cfg.max_spotlight_rerolls_plane1
             )

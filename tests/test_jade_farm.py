@@ -933,7 +933,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertTrue(cfg.accept_gold_specialist)
         self.assertFalse(cfg.restart_on_first_strategy_miss)
         self.assertEqual(cfg.restart_after_node_without_specialist, "")
-        self.assertEqual(cfg.max_spotlight_rerolls_plane1, 20)
+        self.assertEqual(cfg.max_spotlight_rerolls_plane1, 50)
         self.assertIn("光环采购", cfg.preferred_portals)
         self.assertIn("提前登场", cfg.preferred_portals)
         self.assertIn("千星商会概念股", cfg.preferred_portals)
@@ -1908,16 +1908,34 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "2. 坚韧: 护盾提高。\n"
         )
         sm = JadeFarmStateMachine()
-        self.assertEqual(sm.cfg.max_spotlight_rerolls_plane1, 20)
+        self.assertEqual(sm.cfg.max_spotlight_rerolls_plane1, 50)
         view = parse_messages([{"role": "user", "content": msg_sp}])
-        for i in range(1, 23):
+        for i in range(1, 51):
             _, out = sm.decide(view)
             self.assertEqual(out["actions"][0]["type"], "click", f"reroll {i} should proceed")
             self.assertFalse(sm.ctx.want_restart)
-        # 第 23 次才耗尽上限并触发重开
+        # 第 51 次才耗尽上限并触发重开
         _, out_over = sm.decide(view)
         self.assertTrue(sm.ctx.want_restart)
         self.assertAlmostEqual(out_over["actions"][0]["x"], 0.922)
+
+        # 光环采购下即使显式配置更低上限，也自动提升至至少 50 次
+        sm_low_cap = JadeFarmStateMachine(JadeFarmConfig(max_spotlight_rerolls_plane1=10))
+        for i in range(1, 51):
+            _, out = sm_low_cap.decide(view)
+            self.assertEqual(out["actions"][0]["type"], "click", f"low-cap reroll {i} should proceed")
+            self.assertFalse(sm_low_cap.ctx.want_restart)
+        _, out_low_over = sm_low_cap.decide(view)
+        self.assertTrue(sm_low_cap.ctx.want_restart)
+        self.assertAlmostEqual(out_low_over["actions"][0]["x"], 0.922)
+
+        # 金币不足以支付刷新费用时（gold < rf_cost）提前干净停止并触发重开
+        view_no_gold = parse_messages([{"role": "user", "content": msg_sp.replace("金币 10,", "金币 0,")}])
+        sm_no_gold = JadeFarmStateMachine()
+        _, out_no_gold = sm_no_gold.decide(view_no_gold)
+        self.assertTrue(sm_no_gold.ctx.want_restart)
+        self.assertEqual(sm_no_gold.ctx.spotlight_rerolls_used, 0)
+        self.assertAlmostEqual(out_no_gold["actions"][0]["x"], 0.922)
 
     def test_transition_active_refresh_at_1_4_with_portal_reserve(self) -> None:
         # 普通环境留 10 金：1-4 金币 14 刷，金币 10 停

@@ -529,8 +529,17 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         mark_part = mark_part.split("\n## ", 1)[0]
         view.marks = _parse_marks(mark_part)
 
-    # 若标号里有「剩余次数：N」且正文未给出次数，补充读取
-    if view.portal_refresh_left == 0:
+    # 免费刷新次数：若截图标号里读到了真实的「剩余次数：N」，以实际按钮文字为准
+    # （cwagent 开局固定记为 1，若玩家启动前已手刷过会出现提示写 1、画面写 0）
+    portal_refresh_from_mark: int | None = None
+    for label in view.marks.values():
+        m_lbl = re.search(r"^剩余次数\s*[:：]\s*(\d+)$", label.strip())
+        if m_lbl:
+            portal_refresh_from_mark = int(m_lbl.group(1))
+            break
+    if portal_refresh_from_mark is not None:
+        view.portal_refresh_left = portal_refresh_from_mark
+    elif view.portal_refresh_left == 0:
         for label in view.marks.values():
             m_lbl = re.search(r"剩余次数\s*[:：]\s*(\d+)", label)
             if m_lbl:

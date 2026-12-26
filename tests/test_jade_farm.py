@@ -158,6 +158,23 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(ta_rf["actions"][0]["mark"], 9)
         self.assertFalse(sm_rf.ctx.want_restart)
 
+        # 真实回归：提示写「还能刷新 1 次」但按钮实际写「剩余次数：0」，且卡片描述含「商店免费刷新。」
+        msg_zero_left = (
+            "## 条目说明(和当前局面相关的官方描述)\n"
+            "- [投资环境] 人才储备:开局补给替换为3个随机3费角色。\n"
+            "- [投资环境] 刷刷刷:第一/二/三位面开始时，分别获得2/3/4次商店免费刷新。\n"
+            "- [投资环境] 劳务派遣合同:获得随机星徽。\n"
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "刷新:还能刷新 1 次,不花金币。\n"
+            "## 截图标号\n1=图例;2=投资环境;3=攻略;4=人才储备;5=刷刷刷;6=劳务派遣合同;7=商店免费刷新。;8=对应羁绊的随机角色。;9=22%/66%伤害增幅。;10=剩余次数：0;11=确认\n"
+        )
+        view_zero = parse_messages([{"role": "user", "content": msg_zero_left}])
+        self.assertEqual(view_zero.portal_refresh_left, 0)
+        sm_zero = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        _, ta_zero = sm_zero.decide(view_zero)
+        self.assertTrue(sm_zero.ctx.want_restart)
+        self.assertNotEqual(ta_zero["actions"][0].get("mark"), 7)
+
         msg_bad = (
             "## 当前界面\n程序判断的界面类型:environment_choice\n"
             "## 截图标号\n1=经济过热;2=轮岗;3=长线利好\n"

@@ -326,7 +326,7 @@ class JadeFarmStateMachine:
         )
         if need_refresh:
             if view.portal_refresh_left > 0:
-                m_rf = view.mark_of(r"剩余次数|刷新")
+                m_rf = view.mark_of(r"^剩余次数\s*[:：]\s*[1-9]\d*$|^刷新$")
                 if m_rf is not None:
                     return {
                         "actions": [

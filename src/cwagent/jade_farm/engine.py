@@ -16,7 +16,7 @@ from typing import Any
 
 from .config import JadeFarmConfig, load_config
 from .knowledge import JADE, WATER_BIRD, is_five_cost_role, is_jade, is_water_bird
-from .parser import GameView, parse_messages
+from .parser import GameView, UnitSlot, parse_messages
 from .state_machine import JadeFarmStateMachine, JadePhase
 
 _LOCK = threading.RLock()
@@ -503,12 +503,95 @@ def _should_delegate_g1(machine: JadeFarmStateMachine, view: GameView) -> bool:
     return machine.should_delegate_g1(view)
 
 
+def _water_bird_owned(view: GameView) -> bool:
+    return any(is_water_bird(u.name) for u in view.all_units())
+
+
+def _pick_water_bird_supply_actions(view: GameView) -> list[dict[str, Any]] | None:
+    """补给界面出现知更鸟•晴歌且尚未拥有时优先拿（2-9 前买到即可）。"""
+    if _water_bird_owned(view):
+        return None
+    card = next(
+        (
+            c for c in view.choices
+            if is_water_bird(c.title) or ("知更鸟" in f"{c.title} {c.desc}" and "晴歌" in f"{c.title} {c.desc}")
+        ),
+        None,
+    )
+    if card is None:
+        return None
+    if card.x is not None and card.y is not None:
+        pick = {"type": "click", "x": card.x, "y": card.y, "reason": f"选中补给组：{card.title}"}
+    elif card.mark is not None:
+        pick = {"type": "click", "mark": card.mark, "reason": f"选中补给组：{card.title}"}
+    else:
+        pick = {"type": "click_text", "text": card.title, "reason": f"选中补给组：{card.title}"}
+    return [
+        pick,
+        {"type": "wait", "seconds": 0.35, "reason": "等待补给确认按钮激活"},
+        {"type": "click_text", "text": "确认", "reason": "确认补给选择"},
+    ]
+
+
+def _sellable_bench_for_water_bird(view: GameView, g1_targets: set[str]) -> UnitSlot | None:
+    cands = []
+    for u in view.bench_units():
+        if u.fixed or u.is_item or not u.name or u.name in ("认不出", "未知"):
+            continue
+        if is_water_bird(u.name) or is_jade(u.name) or is_five_cost_role(u.name, u.cost):
+            continue
+        if u.name in g1_targets:
+            continue
+        cands.append(u)
+    if not cands:
+        return None
+    cands.sort(key=lambda u: (u.stars, u.cost or 1, -u.index))
+    return cands[0]
+
+
+def _inject_water_bird_buy(
+    actions: list[dict[str, Any]],
+    view: GameView,
+    g1_targets: set[str],
+) -> list[dict[str, Any]]:
+    """G1 阶段商店出现知更鸟•晴歌时顺手买下，不为此牺牲战力/经济。"""
+    if _water_bird_owned(view):
+        return actions
+    shop_wb = [s for s in view.shop if not s.empty and s.name and is_water_bird(s.name)]
+    if not shop_wb:
+        return actions
+    already = {a.get("slot") for a in actions if a.get("type") == "buy"}
+    wb_slot = next((s for s in shop_wb if s.slot not in already), None)
+    if wb_slot is None:
+        return actions
+    cost = wb_slot.cost if wb_slot.cost is not None else 2
+    if view.gold is not None and view.gold < cost:
+        return actions
+    buy_action = {
+        "type": "buy",
+        "slot": wb_slot.slot,
+        "reason": f"G1 阶段顺手购入 {WATER_BIRD}（2-9 前买到即可）",
+    }
+    if view.empty_slots("bench"):
+        return [buy_action, *actions]
+    victim = _sellable_bench_for_water_bird(view, g1_targets)
+    if victim is None:
+        return actions
+    sell_action = {
+        "type": "sell",
+        "zone": victim.zone,
+        "index": victim.index,
+        "reason": f"为购入 {WATER_BIRD} 腾格，出售 {victim.zone}[{victim.index}] {victim.name}",
+    }
+    return [sell_action, buy_action, *actions]
+
+
 def _g1_decide(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
     view: GameView,
 ) -> tuple[str, dict[str, Any]]:
-    """调用内置 G1 攻略引擎打战力/经济，并兜底保护水鸟、翡翠与 5 费锚点不被误卖。"""
+    """调用内置 G1 攻略引擎打战力/经济；顺手买水鸟，并兜底保护水鸟、翡翠与 5 费锚点不被误卖。"""
     from ..rulebot import engine as rulebot_engine
 
     rulebot_engine.set_extra_protected((WATER_BIRD, JADE))
@@ -523,6 +606,17 @@ def _g1_decide(
         if isinstance(a, dict)
         and not (a.get("type") == "sell" and (a.get("zone"), a.get("index")) in protected)
     ]
+    if view.screen == "supply":
+        wb_actions = _pick_water_bird_supply_actions(view)
+        if wb_actions is not None:
+            return tool_name, {
+                **tool_args,
+                "analysis": f"G1 阶段补给优先拿 {WATER_BIRD}（2-9 前买到即可）",
+                "actions": wb_actions,
+            }
+    elif view.screen == "prepare" and not any(a.get("type") == "pause" for a in actions):
+        g1_targets = set(getattr(rulebot_engine, "_G1_TARGETS", {}) or {})
+        actions = _inject_water_bird_buy(actions, view, g1_targets)
     if not actions:
         actions = [{"type": "ready", "reason": "G1 阶段保护核心卡，跳过出售动作"}]
     return tool_name, {**tool_args, "actions": actions}

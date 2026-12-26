@@ -320,7 +320,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(v1.shop[4].name, "托帕&账账")
         self.assertTrue(v1.back[1].fixed)
         # 已选定开局环境「彩虹时代」后进入 TRANSITION：即使未拿到采购专员也优先买千星成员(托帕&账账)再买过渡主C(那刻夏)
-        sm_pre = JadeFarmStateMachine()
+        sm_pre = JadeFarmStateMachine(JadeFarmConfig(enable_g1_combat=False))
         _, ta_pre = sm_pre.decide(v1)
         self.assertEqual(sm_pre.ctx.phase, JadePhase.TRANSITION)
         self.assertEqual([a["slot"] for a in ta_pre["actions"]], [5, 1, 4])
@@ -328,7 +328,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         # 拿到采购专员后：同样优先购入千星成员与过渡主 C
         msg_buy_sp = "## 整局已知事实\n- 投资策略 采购专员•彩\n" + msg_buy
         v_sp = parse_messages([{"role": "user", "content": msg_buy_sp}])
-        sm = JadeFarmStateMachine()
+        sm = JadeFarmStateMachine(JadeFarmConfig(enable_g1_combat=False))
         _, ta1 = sm.decide(v_sp)
         self.assertEqual([a["slot"] for a in ta1["actions"]], [5, 1, 4])
 
@@ -343,7 +343,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "- 后台:1号(空);2号(空)\n"
             "- 备战席:1号 瓦尔特 1星(1费、前后台);2号 飞霄 1星(3费、前台);3号 灵砂 1星(1费、前后台);4号 三月七 1星(1费、后台)\n"
         )
-        sm = JadeFarmStateMachine()
+        sm = JadeFarmStateMachine(JadeFarmConfig(enable_g1_combat=False))
         _, out = sm.decide(parse_messages([{"role": "user", "content": prompt}]))
         self.assertEqual([a["slot"] for a in out["actions"]], [2, 5])  # 只买 托帕&账账 与 那刻夏，不买灵砂
 
@@ -1967,7 +1967,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "- 备战席:1号 椒丘 1星(1费、前台);2号 忘归人 1星(1费、前后台);3号 忘归人 1星(1费、前后台);4号 黑天鹅 1星(1费、后台)\n"
             "商店(刷新2金币):1号(空);2号(空);3号(空);4号(空);5号(空)\n"
         )
-        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False, enable_g1_combat=False))
         v14 = parse_messages([{"role": "user", "content": msg_step14}])
         _, out14 = sm.decide(v14)
         acts14 = out14["actions"]
@@ -2116,7 +2116,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "- 前台:1号 那刻夏 2星(1费、前台)\n- 备战席:1号(空)\n"
             "商店(刷新2金币):1号 白露(1金币);2号(空)\n"
         )
-        sm = JadeFarmStateMachine()
+        sm = JadeFarmStateMachine(JadeFarmConfig(enable_g1_combat=False))
         _, out_norm = sm.decide(parse_messages([{"role": "user", "content": msg_norm}]))
         self.assertEqual(sm.ctx.phase, JadePhase.TRANSITION)
         self.assertEqual(out_norm["actions"][0]["type"], "ready")
@@ -2808,10 +2808,10 @@ class JadeFarmG1CombatTests(unittest.TestCase):
         v_29 = parse_messages([{"role": "user", "content": base.format(node="2-9")}])
         self.assertEqual(sm._update_phase(v_29), JadePhase.FIND_WATER_BIRD_SPOTLIGHT)
 
-        # 尚未拿到水鸟时不进入 G1 阶段
+        # 水鸟只需 2-9 前买到即可：还没水鸟时也先由 G1 阶段保战力/经济
         sm_no_wb = JadeFarmStateMachine()
         v_no_wb = parse_messages([{"role": "user", "content": base.format(node="1-8").replace("知更鸟•晴歌", "白露")}])
-        self.assertEqual(sm_no_wb._update_phase(v_no_wb), JadePhase.TRANSITION)
+        self.assertEqual(sm_no_wb._update_phase(v_no_wb), JadePhase.G1_COMBAT)
 
         # 拿到社交光环后按既有逻辑进入滚雪球/刷翡翠阶段
         sm_soc = JadeFarmStateMachine()
@@ -2848,6 +2848,68 @@ class JadeFarmG1CombatTests(unittest.TestCase):
         _, out_over = sm.decide(view)
         self.assertTrue(sm.ctx.want_restart)
         self.assertAlmostEqual(out_over["actions"][0]["x"], 0.922)
+
+    def test_g1_buys_water_bird_opportunistically_before_2_9(self) -> None:
+        from cwagent.rulebot import engine as rulebot_engine
+
+        msg_prepare = (
+            "## 整局已知事实\n- 投资环境 提前登场:开局免费刷新。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-6,小队生命 80,金币 10,等级 6,上场 5/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n"
+            "- 后台:1号 刻律德菈 1星(2费、后台)\n"
+            "- 备战席:1号(空);2号(空)\n"
+            "商店(刷新2金币):1号 知更鸟•晴歌(2金币);2号 白露(1金币)\n"
+        )
+        view = parse_messages([{"role": "user", "content": msg_prepare}])
+        sm = JadeFarmStateMachine()
+        self.assertEqual(sm.observe(view), JadePhase.G1_COMBAT)
+        with mock.patch.object(rulebot_engine, "decide", return_value=("act", {
+            "analysis": "G1 决策",
+            "actions": [{"type": "buy", "slot": 2, "reason": "买白露"}],
+        })):
+            _, out = engine._decide_with_machine(sm, [{"role": "user", "content": msg_prepare}], [], view)
+        self.assertEqual(out["actions"][0]["type"], "buy")
+        self.assertEqual(out["actions"][0]["slot"], 1)
+        self.assertIn("知更鸟•晴歌", out["actions"][0]["reason"])
+        self.assertIn("2-9", out["actions"][0]["reason"])
+
+        # 备战席已满：先卖掉一张非 G1 低星杂卡腾格再买水鸟
+        sm_full = JadeFarmStateMachine(JadeFarmConfig(enable_g1_combat=False))
+        msg_full = msg_prepare.replace(
+            "- 备战席:1号(空);2号(空)",
+            "- 备战席:1号 云璃 1星(1费、前台);2号 停云 1星(1费、后台)",
+        )
+        view_full = parse_messages([{"role": "user", "content": msg_full}])
+        sm_full.ctx.phase = JadePhase.G1_COMBAT
+        with mock.patch.object(rulebot_engine, "decide", return_value=("act", {
+            "analysis": "G1 决策",
+            "actions": [{"type": "ready", "reason": "出战"}],
+        })):
+            _, out_full = engine._g1_decide([{"role": "user", "content": msg_full}], [], view_full)
+        types = [a["type"] for a in out_full["actions"]]
+        self.assertEqual(types[:3], ["sell", "buy", "ready"])
+        self.assertEqual(out_full["actions"][1]["slot"], 1)
+
+        # 补给界面出现水鸟时优先选水鸟
+        msg_supply = (
+            "## 整局已知事实\n- 投资环境 提前登场:开局免费刷新。\n"
+            "## 当前界面\n程序判断的界面类型:supply\n"
+            "节点 1-5,小队生命 80,金币 10,等级 5,上场 4/5\n"
+            "## 补给包\n"
+            "- 1组 那刻夏(连击/小小巨人) + 量产型装甲 (0.400,0.300)\n"
+            "- 2组 知更鸟•晴歌(千星商会/召唤/能量) + 光能电池 (0.500,0.300)\n"
+        )
+        v_supply = parse_messages([{"role": "user", "content": msg_supply}])
+        with mock.patch.object(rulebot_engine, "decide", return_value=("act", {
+            "analysis": "G1 决策",
+            "actions": [{"type": "click", "mark": 1, "reason": "选那刻夏"}],
+        })):
+            _, out_supply = engine._g1_decide([{"role": "user", "content": msg_supply}], [], v_supply)
+        self.assertEqual(out_supply["actions"][0]["type"], "click")
+        self.assertIn("知更鸟•晴歌", out_supply["actions"][0]["reason"])
+        self.assertEqual(out_supply["actions"][-1]["type"], "click_text")
+        self.assertEqual(out_supply["actions"][-1]["text"], "确认")
 
     def test_g1_engine_delegation_and_protected_sells(self) -> None:
         from cwagent.rulebot import engine as rulebot_engine

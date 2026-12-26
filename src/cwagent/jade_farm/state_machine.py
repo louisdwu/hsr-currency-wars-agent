@@ -3,7 +3,7 @@
 8 阶段流转（G1 战力过渡 + 二位面首领前凹社交光环 + 千星滚动漏斗）：
 1. REROLL_START：开局挑选光环/千星/高经济投资环境，检查禁用奇遇伙伴/词条；不满足且 auto_restart=True 时放弃重开。
 2. TRANSITION：选定开局环境后立即开启侦察，极简过渡保经济，提前购入千星成员与知更鸟•晴歌，1-4 起主动刷水鸟。
-3. G1_COMBAT：拿到好开局与水鸟后，交给内置 G1 规则引擎打战力与经济（幕后茶歇仍一律回血），稳血推进到第二位面首领前。
+3. G1_COMBAT：选定好开局后、2-9 前交给内置 G1 规则引擎打战力与经济（幕后茶歇仍一律回血），水鸟出现即顺手买、2-9 前买到即可。
 4. FIND_WATER_BIRD_SPOTLIGHT：到 2-9 首领前的主角光环界面才给知更鸟•晴歌（绝非同谐鸟知更鸟）重投入凹社交达人/社交大师光环。
 5. SURVIVE_FOR_5_COST：拿到社交光环后（无论是否有采购专员）保持水鸟上场，囤千星成员、升 6/7 级、刷新滚雪球找翡翠与 5 费。
 6. ROLL_JADE_3STAR：采购专员 + 社交光环 + 5 费锚点齐备！锚点放备战席 1 号位，锁保护水鸟与翡翠，对轴刷新直达 3 星翡翠。
@@ -383,21 +383,19 @@ class JadeFarmStateMachine:
                 self.ctx.phase = JadePhase.SURVIVE_FOR_5_COST
             return self.ctx.phase
 
-        # 先拿好开局和水鸟，用 G1 攻略打到二位面首领前，再凹社交光环
+        # 好开局后先用 G1 攻略保战力与经济直到二位面首领前；水鸟只需在 2-9 前买到即可
         eff_node = view.node or self.ctx.last_node
         nk = _node_key(eff_node)
         start_nk = _node_key(self.cfg.social_spotlight_start_node)
-        wb_owned = any(is_water_bird(u.name) for u in view.all_units())
-        if start_nk != (0, 0) and nk >= start_nk and wb_owned:
+        if start_nk != (0, 0) and nk >= start_nk:
             self.ctx.phase = JadePhase.FIND_WATER_BIRD_SPOTLIGHT
             return self.ctx.phase
         if (
             self.cfg.enable_g1_combat
-            and wb_owned
+            and view.portal
             and nk != (0, 0)
             and start_nk != (0, 0)
             and nk < start_nk
-            and view.portal
         ):
             self.ctx.phase = JadePhase.G1_COMBAT
             return self.ctx.phase

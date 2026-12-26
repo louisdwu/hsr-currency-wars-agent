@@ -2481,7 +2481,8 @@ class Runner:
             # 固定流程做完了(或这轮没有固定流程),再把角色商店打开给模型看。
             # 原来是在每轮开头就打开、紧接着固定流程又要求收起来,一开一收来回点,画面一直在闪
             # (维护者 2026-11-16 看到的「一直点商店」);现在只有真的要做固定流程时才收一次。
-            if (not self._jade_farm_wants_abandon()
+            # projector_farm 只用黑市和道具栏，不买角色，也不自动展开角色商店
+            if (not self._jade_farm_wants_abandon() and not self._is_projector_farm()
                     and not self.prepare.shop_now(boxes) and read_panel(boxes) is None):
                 frame = self._grab()
                 boxes = self.ocr(frame.image)

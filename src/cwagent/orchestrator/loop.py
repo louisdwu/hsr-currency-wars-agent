@@ -1329,7 +1329,23 @@ class Runner:
 
         return getattr(profile, "format", None) == "jade_farm" or is_jade_farm_model(getattr(profile, "model", None))
 
+    def _is_projector_farm(self) -> bool:
+        endpoint = getattr(self.brain, "endpoint", None)
+        if endpoint is None:
+            return False
+        try:
+            profile = endpoint(role_of("prepare"))
+        except Exception:  # noqa: BLE001
+            return False
+        if profile is None:
+            return False
+        from ..projector_farm.adapter import is_projector_farm_model
+
+        return getattr(profile, "format", None) == "projector_farm" or is_projector_farm_model(getattr(profile, "model", None))
+
     def _jade_farm_skip_scout(self) -> bool:
+        if self._is_projector_farm():
+            return True
         if not self._is_jade_farm():
             return False
         from ..jade_farm.engine import fast_start_skip_scout

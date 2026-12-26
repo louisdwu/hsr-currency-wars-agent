@@ -137,6 +137,13 @@ def annotate(image: Image.Image, boxes: list[TextBox], *, screen: str, shop_open
                     and b.score >= 0.55):
                 # 标号贴在图标左边(屏幕边缘那一小条是空的);贴在名字右边会压到下一行的档位
                 add(BOND_ICON_X, b.y + 0.016, f"羁绊 {b.text}", BOND_ICON_W, 0.0, "left")
+        # 黑市主理人打开黑市商店的入口（在羁绊栏右侧，文字可能是「黑市/黑市商店」）:
+        # 备战按钮筛选只认 PREP_BUTTONS，这里单独给它打标号，供刷钱模式点击打开黑市
+        for b in sorted(boxes, key=lambda b: (b.y, b.x)):
+            t = b.text.strip()
+            if ("黑市" in t and "主理人" not in t and len(t) <= 12 and b.score >= 0.55
+                    and not any(abs(m.x - b.x) < 0.012 and abs(m.y - b.y) < 0.012 for m in marks)):
+                add(b.x, b.y, t, b.w, b.h, "left")
     if screen == "privilege_choice":
         for b in privilege_options(boxes):
             add(b.x, b.y - 0.10, b.text, 0.13, 0.18, "left")

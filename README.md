@@ -33,6 +33,7 @@
 >
 > - **定位**:RuleBot 仅用于**给新账号打前面的低端局**(零 token 消耗);高难、高分段或更高胜率要求请直接使用 LLM(或通过 MCP 接入外部 agent)。
 > - **启用方式**:模型档案的 `format` 设为 `rulebot`,或 `model` 设为 `cw-rule-bot` / `builtin:rulebot` / `rulebot`。
+> - **专用刷钱模式**:`model` 设为 `cw-projector-farm` / `builtin:projector_farm` / `projector_farm`(或 `format` 设为 `projector_farm`)。适用于已拿到 3 星翡翠和星神★阿哈的对局：循环买黑市 `完美投影仪`(9 金 3 个) → 拖到阿哈复制 1 星复制体并卖掉 → 刷新黑市轮换商品，金币达到 `data/projector_farm.yaml` 的 `target_gold`(默认 1000)后暂停。黑市入口找不到标号时可在配置里写 `open_market_xy: [x, y]`。
 > - **与上游分离**:上游核心改动控制在极少数接入点(`config.py`、`llm/client.py`、`loop.py`、`entry.py`、`live.py`、`battle_watch.py`、`server/app.py`),通用修复会单独切分支向 `upstream/main` 提交 PR,排除 RuleBot 与个人脚本。
 > - **个人工具**:`scripts/start-cw-rulebot.bat`、`scripts/close_starrail.ps1`、`scripts/analyze_runs.py` 仅供本分支自用;含本机环境的运维文档仅保存在本地 `local/`(已忽略,不入库)。
 > - **测试**:`python -m unittest tests/test_rulebot.py -v`(不含 `pydantic` 时会跳过 2 项适配器集成测试)。

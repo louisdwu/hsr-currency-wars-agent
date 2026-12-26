@@ -295,17 +295,29 @@ def _parse_equipment_line(line: str) -> list[EquipSlot]:
 
 def _parse_items_line(line: str) -> list[ItemSlot]:
     out: list[ItemSlot] = []
-    colon = line.find(":")
-    if colon < 0:
-        colon = line.find("：")
+    colon = max(line.find(":"), line.find("："))
     body = line[colon + 1:] if colon >= 0 else line
+    # 真实提示词格式（vision.items.describe）：
+    #   道具栏(...):精密拆装扳手(0.961,0.152)、冶金炉×1(0.921,0.152)
+    # 兼容旧/测试格式：
+    #   道具栏:1号 完美投影仪×2;2号 冶金炉×1
+    chunks: list[tuple[int | None, str]] = []
     for chunk in body.split(";"):
         chunk = chunk.strip()
-        m = re.match(r"(\d+)\s*号\s*(.+)", chunk)
-        if not m:
+        if not chunk:
             continue
-        idx = int(m.group(1))
-        rest = m.group(2).strip()
+        m = re.match(r"(\d+)\s*号\s*(.+)", chunk)
+        if m:
+            chunks.append((int(m.group(1)), m.group(2).strip()))
+    if chunks:
+        passes = chunks
+    else:
+        passes = []
+        for i, chunk in enumerate(body.split("、"), 1):
+            chunk = chunk.strip()
+            if chunk:
+                passes.append((i, chunk))
+    for idx, rest in passes:
         m_xy = re.search(r"\((0?\.\d+)\s*,\s*(0?\.\d+)\)", rest)
         x = float(m_xy.group(1)) if m_xy else None
         y = float(m_xy.group(2)) if m_xy else None
@@ -314,7 +326,8 @@ def _parse_items_line(line: str) -> list[ItemSlot]:
         m_cnt = re.search(r"[×x]\s*(\d+)", rest)
         cnt = int(m_cnt.group(1)) if m_cnt else 1
         name = re.split(r"[（(×x]", rest, maxsplit=1)[0].strip()
-        out.append(ItemSlot(index=idx, name=name, count=cnt, x=x, y=y))
+        if name:
+            out.append(ItemSlot(index=idx, name=name, count=cnt, x=x, y=y))
     return out
 
 

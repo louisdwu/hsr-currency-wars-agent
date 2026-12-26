@@ -220,6 +220,9 @@ def complete(profile: ModelEndpoint, system: str, messages: str | list[Message],
     from ..jade_farm import complete_jade_farm, is_jade_farm_model
     if profile.format == "jade_farm" or is_jade_farm_model(profile.model):
         return complete_jade_farm(profile.model, messages, tools, on_delta=on_delta)
+    from ..projector_farm import complete_projector_farm, is_projector_farm_model
+    if profile.format == "projector_farm" or is_projector_farm_model(profile.model):
+        return complete_projector_farm(profile.model, messages, tools, on_delta=on_delta)
     adapter = _ADAPTERS[profile.format]
     native = profile.tool_mode == "native"
     if tools and not native:

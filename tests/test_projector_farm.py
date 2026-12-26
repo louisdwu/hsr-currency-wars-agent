@@ -1,0 +1,336 @@
+"""Tests for cwagent.projector_farm（完美投影仪 + 阿哈电表倒转刷钱模式）。"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# 确保单元测试不会向运行机的 data/projector_farm 写入测试日志
+os.environ.setdefault("CWAGENT_DISABLE_PROJECTOR_FARM_LOG", "1")
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from cwagent.projector_farm import (  # noqa: E402
+    ProjectorFarmConfig,
+    ProjectorFarmStateMachine,
+    adapter,
+    engine,
+    is_projector_farm_model,
+)
+from cwagent.projector_farm.state_machine import _projector_count, _view_gold  # noqa: E402
+from cwagent.jade_farm.parser import parse_messages  # noqa: E402
+
+
+AHA_FRONT = "1号 星神★阿哈 3星(5费、前台) (0.410,0.451);2号(空) (0.470,0.451)"
+JADE_BACK = "1号 翡翠 3星(5费、后台) (0.322,0.638);2号(空) (0.382,0.638)"
+BENCH_EMPTY = "1号(空) (0.229,0.845);2号(空) (0.293,0.845)"
+ITEM_LINE = (
+    "道具栏(右上角,从右往左;用法是把道具拖到角色或装备上,drag 从括号里的坐标拖;数量以截图为准):"
+    "完美投影仪×{n}(0.961,0.152)、冶金炉×1(0.921,0.152)"
+)
+
+
+def prep_msg(gold: int = 20, items: int = 3, bench: str = BENCH_EMPTY, marks: str = "1=黑市商店;2=商店;3=刷新") -> str:
+    item_line = (ITEM_LINE.format(n=items) + "\n") if items > 0 else ""
+    return (
+        "## 当前界面\n"
+        "程序判断的界面类型:prepare\n"
+        f"节点 3-4,小队生命 70,金币 {gold},等级 10,经验 0/80,上场 12/12\n"
+        f"- 前台:{AHA_FRONT}\n"
+        f"- 后台:{JADE_BACK}\n"
+        f"- 备战席:{bench}\n"
+        + item_line
+        + f"## 截图标号\n{marks}\n"
+    )
+
+
+def market_msg(gold: int = 20, marks: str = "1=轮换商品;2=完美投影仪;3=9;4=刷新轮换商品;5=招牌商品") -> str:
+    return (
+        "## 当前界面\n"
+        "程序判断的界面类型:black_market\n"
+        f"节点 3-4,小队生命 70,金币 {gold},等级 10,经验 0/80,上场 12/12\n"
+        f"## 截图标号\n{marks}\n"
+    )
+
+
+def view(content: str, tool: str | None = None):
+    msgs = [{"role": "user", "content": content}]
+    if tool is not None:
+        msgs.append({"role": "tool", "content": tool})
+    return parse_messages(msgs)
+
+
+class ProjectorFarmParsingAndBasicTests(unittest.TestCase):
+    def test_model_aliases(self) -> None:
+        for name in ("cw-projector-farm", "builtin:projector_farm", "projector_farm", "projector-farm"):
+            self.assertTrue(is_projector_farm_model(name))
+        self.assertFalse(is_projector_farm_model("cw-jade-farm"))
+        self.assertFalse(is_projector_farm_model(None))
+
+    def test_parse_real_item_bar_format(self) -> None:
+        v = view(prep_msg(items=3))
+        self.assertEqual(len(v.items), 2)
+        self.assertEqual(v.items[0].name, "完美投影仪")
+        self.assertEqual(v.items[0].count, 3)
+        self.assertAlmostEqual(v.items[0].x, 0.961)
+        self.assertAlmostEqual(v.items[0].y, 0.152)
+        self.assertEqual(v.items[1].name, "冶金炉")
+        self.assertEqual(v.items[1].count, 1)
+        self.assertEqual(_projector_count(v), 3)
+
+    def test_legacy_item_bar_format_still_parsed(self) -> None:
+        v = parse_messages([{"role": "user", "content": (
+            "## 现在界面\n程序判断的界面类型:prepare\n"
+            "节点 3-4,小队生命 70,金币 20,等级 10,经验 0/80,上场 12/12\n"
+            "- 前台:1号 星神★阿哈 3星(5费、前台) (0.410,0.451)\n"
+            "- 后台:1号 翡翠 3星(5费、后台) (0.322,0.638)\n"
+            "- 备战席:1号(空) (0.229,0.845)\n"
+            "道具栏:1号 完美投影仪×2;2号 冶金炉×1\n"
+        )}])
+        self.assertEqual(len(v.items), 2)
+        self.assertEqual(v.items[0].name, "完美投影仪")
+        self.assertEqual(v.items[0].count, 2)
+        self.assertEqual(v.items[1].name, "冶金炉")
+
+    def test_prepare_drag_copy_then_sell_copy(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta = sm.decide(view(prep_msg(gold=20, items=3)))
+        act = ta["actions"][0]
+        self.assertEqual(act["type"], "drag")
+        self.assertAlmostEqual(act["x"], 0.961)
+        self.assertAlmostEqual(act["y"], 0.152)
+        self.assertAlmostEqual(act["x2"], 0.410)
+        self.assertAlmostEqual(act["y2"], 0.451)
+
+        # 拖完后备战席出现 1 星阿哈复制体
+        bench_copy = "1号 星神★阿哈 1星(5费、前台) (0.229,0.845);2号(空) (0.293,0.845)"
+        _, ta2 = sm.decide(view(prep_msg(gold=20, items=2, bench=bench_copy)))
+        self.assertEqual(ta2["actions"][0]["type"], "sell")
+        self.assertEqual(ta2["actions"][0]["zone"], "bench")
+        self.assertEqual(ta2["actions"][0]["index"], 1)
+
+        # 卖完后复制体消失、金币 +5，接着拖下一个投影仪
+        _, ta3 = sm.decide(view(prep_msg(gold=25, items=2)))
+        self.assertEqual(ta3["actions"][0]["type"], "drag")
+        self.assertEqual(sm.ctx.copies_sold, 1)
+        self.assertEqual(sm.ctx.projectors_used, 1)
+
+    def test_drag_auto_sold_copy_gives_gold_without_bench_change(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta = sm.decide(view(prep_msg(gold=20, items=3)))
+        self.assertEqual(ta["actions"][0]["type"], "drag")
+        # 备战席没变化、道具少 1 个、金币 +5（游戏自动把复制体卖掉）
+        _, ta2 = sm.decide(view(prep_msg(gold=25, items=2)))
+        self.assertEqual(ta2["actions"][0]["type"], "drag")
+        self.assertEqual(sm.ctx.copies_sold, 1)
+        self.assertEqual(sm.ctx.projectors_used, 1)
+
+    def test_drag_failure_pauses_after_retry_limit(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig(max_drag_failures=2))
+        sm.decide(view(prep_msg(gold=20, items=3)))
+        fail_tool = "## 执行结果\n- 拖动道具「完美投影仪」:失败(备战席已满)\n"
+        # 第 1 次失败后重试
+        _, ta = sm.decide(view(prep_msg(gold=20, items=3), tool=fail_tool))
+        self.assertEqual(ta["actions"][0]["type"], "drag")
+        # 第 2 次失败达到上限 -> 暂停
+        _, ta2 = sm.decide(view(prep_msg(gold=20, items=3), tool=fail_tool))
+        self.assertEqual(ta2["actions"][0]["type"], "pause")
+
+    def test_target_gold_and_insufficient_gold_pause(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig(target_gold=1000))
+        _, ta = sm.decide(view(prep_msg(gold=1000, items=3)))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertIn("已达目标金币", ta["actions"][0]["reason"])
+
+        sm2 = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta2 = sm2.decide(view(prep_msg(gold=5, items=0)))
+        self.assertEqual(ta2["actions"][0]["type"], "pause")
+        self.assertIn("不足", ta2["actions"][0]["reason"])
+
+    def test_open_market_by_mark_or_config_xy(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta = sm.decide(view(prep_msg(gold=20, items=0, marks="1=商店;2=黑市商店;3=刷新")))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+
+        sm2 = ProjectorFarmStateMachine(ProjectorFarmConfig(open_market_xy=(0.31, 0.27)))
+        _, ta2 = sm2.decide(view(prep_msg(gold=20, items=0, marks="1=商店;2=刷新")))
+        self.assertEqual(ta2["actions"][0]["type"], "click")
+        self.assertAlmostEqual(ta2["actions"][0]["x"], 0.31)
+        self.assertAlmostEqual(ta2["actions"][0]["y"], 0.27)
+
+    def test_unknown_screen_pauses(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta = sm.decide(view("## 当前界面\n程序判断的界面类型:totally_unknown_modal\n"))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+
+    def test_tea_break_picks_right_heal(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        msg = (
+            "## 当前界面\n程序判断的界面类型:tea_break\n节点 3-4,小队生命 40,金币 20\n"
+            "## 截图标号\n1=聊一聊;2=享用茶歇;3=返回\n"
+        )
+        _, ta = sm.decide(view(msg))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+
+
+class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
+    def test_black_market_buy_close_use_refresh_cycle(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        # 1) 备战界面打开黑市
+        _, ta = sm.decide(view(prep_msg(gold=20, items=0)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 1)
+        # 2) 黑市里点击完美投影仪
+        _, ta = sm.decide(view(market_msg(gold=20)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 3) 购买成功（金币 20→11），关闭黑市
+        _, ta = sm.decide(view(market_msg(gold=11)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+        self.assertEqual(sm.ctx.bought_bundles, 1)
+        self.assertTrue(sm.ctx.market_needs_refresh)
+        # 4) 回到备战用投影仪
+        _, ta = sm.decide(view(prep_msg(gold=11, items=3)))
+        self.assertEqual(ta["actions"][0]["type"], "drag")
+        # 用完 3 个投影仪后回备战，金币 26，重新打开黑市
+        _, ta = sm.decide(view(prep_msg(gold=26, items=0)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 1)
+        # 5) 再次进黑市：先刷新轮换商品（标号 4）
+        _, ta = sm.decide(view(market_msg(gold=26)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 4)
+        # 6) 刷新花 1 金（26→25），再买投影仪
+        _, ta = sm.decide(view(market_msg(gold=25)))
+        self.assertEqual(sm.ctx.refresh_cost, 1)
+        self.assertEqual(sm.ctx.cycle_refresh_spend, 1)
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 7) 再次买成功（25→16）
+        _, ta = sm.decide(view(market_msg(gold=16)))
+        self.assertEqual(sm.ctx.bought_bundles, 2)
+        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+
+    def test_refresh_no_projector_keeps_refreshing_until_budget(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        # 已测出刷新成本 1 金
+        sm.ctx.refresh_cost = 1
+        # 黑市没有完美投影仪，只有刷新按钮
+        no_proj = "1=轮换商品;2=刷新轮换商品;3=冶金炉;4=9"
+        _, ta = sm.decide(view(market_msg(gold=20, marks=no_proj)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 每次刷新 -1；累计 1~4 金时仍可继续点击下一次刷新
+        gold = 20
+        for expected_spend in range(1, 5):
+            gold -= 1
+            _, ta = sm.decide(view(market_msg(gold=gold, marks=no_proj)))
+            self.assertEqual(ta["actions"][0]["type"], "click", f"累计花费 {expected_spend} 时应继续刷新")
+            self.assertEqual(sm.ctx.cycle_refresh_spend, expected_spend)
+        # 第 5 次刷新后累计 5 金（利润 6 金），再刷会到 6 金 = 不赚钱，暂停
+        gold -= 1
+        _, ta = sm.decide(view(market_msg(gold=gold, marks=no_proj)))
+        self.assertEqual(sm.ctx.cycle_refresh_spend, 5)
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+
+    def test_expensive_refresh_pauses_immediately(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        no_proj = "1=轮换商品;2=刷新轮换商品;3=冶金炉"
+        _, ta = sm.decide(view(market_msg(gold=100, marks=no_proj)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        # 刷新一次花了 10 金 > 单包利润 6 金
+        _, ta = sm.decide(view(market_msg(gold=90, marks=no_proj)))
+        self.assertEqual(sm.ctx.refresh_cost, 10)
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+
+    def test_buy_failure_pauses_with_reason(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta = sm.decide(view(market_msg(gold=20)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        _, ta = sm.decide(view(market_msg(gold=20), tool="## 执行结果\n- 点击「完美投影仪」:金币不足\n"))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertIn("购买完美投影仪失败", ta["actions"][0]["reason"])
+
+    def test_black_market_close_when_already_holding_projectors(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        # 黑市面板开着但道具栏已有投影仪 -> 先关黑市
+        msg = (
+            "## 当前界面\n程序判断的界面类型:black_market\n"
+            "节点 3-4,小队生命 70,金币 20,等级 10,经验 0/80,上场 12/12\n"
+            "道具栏(从右往左):完美投影仪×2(0.961,0.152)\n"
+            "## 截图标号\n1=完美投影仪;2=刷新轮换商品\n"
+        )
+        _, ta = sm.decide(view(msg))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+
+    def test_config_loader_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "projector_farm.yaml"
+            p.write_text("target_gold: 888\nprojector_bundle_cost: 9\nopen_market_xy: [0.3, 0.25]\n", encoding="utf-8")
+            from cwagent.projector_farm.config import load_config
+
+            cfg = load_config(p)
+            self.assertEqual(cfg.target_gold, 888)
+            self.assertEqual(cfg.open_market_xy, (0.3, 0.25))
+
+
+class ProjectorFarmAdapterTests(unittest.TestCase):
+    def test_engine_decide_and_log_writes_log(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            os.environ.pop("CWAGENT_DISABLE_PROJECTOR_FARM_LOG", None)
+            os.environ["CWAGENT_PROJECTOR_FARM_LOG_DIR"] = td
+            try:
+                engine.reset_machine(ProjectorFarmConfig())
+                msgs = [{"role": "user", "content": prep_msg(gold=1000, items=3)}]
+                tn, ta, _elapsed = engine.decide_and_log(msgs)
+                self.assertEqual(tn, "act")
+                self.assertEqual(ta["actions"][0]["type"], "pause")
+                log_files = list(Path(td).rglob("decisions.jsonl"))
+                self.assertTrue(log_files)
+                self.assertIn("已达目标金币", log_files[0].read_text(encoding="utf-8"))
+            finally:
+                os.environ.pop("CWAGENT_PROJECTOR_FARM_LOG_DIR", None)
+                os.environ["CWAGENT_DISABLE_PROJECTOR_FARM_LOG"] = "1"
+                engine.reset_machine(ProjectorFarmConfig())
+
+    def test_adapter_complete_if_pydantic_available(self) -> None:
+        try:
+            from cwagent.llm.base import Message
+        except ModuleNotFoundError:
+            self.skipTest("pydantic not installed in this Python environment")
+
+        engine.reset_machine(ProjectorFarmConfig())
+        deltas: list[tuple[str, str]] = []
+        resp = adapter.complete_projector_farm(
+            "cw-projector-farm",
+            [Message(role="user", content=prep_msg(gold=20, items=3))],
+            on_delta=lambda k, v: deltas.append((k, v)),
+        )
+        self.assertEqual(resp.tool_calls[0].name, "act")
+        self.assertTrue(any(k == "tool" for k, _ in deltas))
+
+    def test_llm_client_routes_projector_farm_if_pydantic_available(self) -> None:
+        try:
+            from cwagent.config import ModelEndpoint
+            from cwagent.llm.client import complete
+        except ModuleNotFoundError:
+            self.skipTest("pydantic not installed in this Python environment")
+
+        engine.reset_machine(ProjectorFarmConfig())
+        ep = ModelEndpoint(name="cw-projector-farm", format="projector_farm", model="cw-projector-farm")
+        resp = complete(ep, "sys", prep_msg(gold=20, items=3))
+        self.assertTrue(resp.raw.get("in_process"))
+        self.assertEqual(resp.tool_calls[0].name, "act")
+
+
+if __name__ == "__main__":
+    unittest.main()

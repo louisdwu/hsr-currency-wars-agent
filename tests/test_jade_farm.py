@@ -891,11 +891,104 @@ class JadeFarmStateMachineTests(unittest.TestCase):
     def test_default_difficulty_and_new_config_flags(self) -> None:
         cfg = JadeFarmConfig()
         self.assertEqual(cfg.default_difficulty, "A6-1")
+        self.assertTrue(cfg.fast_start)
         self.assertTrue(cfg.restart_on_first_strategy_miss)
         self.assertTrue(cfg.restart_on_spotlight_miss)
         self.assertTrue(cfg.enable_active_search)
         self.assertTrue(cfg.sell_board_clutter_for_jade)
         self.assertEqual(cfg.max_spotlight_deploy_retries, 2)
+        self.assertFalse(JadeFarmConfig.from_dict({"fast_start": False}).fast_start)
+        self.assertTrue(JadeFarmConfig.from_dict({"fast_start": True}).fast_start)
+
+    def test_fast_start_skip_scout_toggle(self) -> None:
+        prev = engine._MACHINE
+        try:
+            engine._MACHINE = None
+            self.assertFalse(engine.fast_start_skip_scout())
+
+            sm = engine.reset_machine(JadeFarmConfig(fast_start=True))
+            self.assertTrue(engine.fast_start_skip_scout())
+            sm.ctx.specialist_acquired = True
+            self.assertFalse(engine.fast_start_skip_scout())
+
+            sm_off = engine.reset_machine(JadeFarmConfig(fast_start=False))
+            sm_off.ctx.specialist_acquired = False
+            self.assertFalse(engine.fast_start_skip_scout())
+        finally:
+            engine._MACHINE = prev
+
+    def test_loop_fast_start_guard_if_available(self) -> None:
+        try:
+            from types import SimpleNamespace
+            from cwagent.orchestrator import loop as loop_mod
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"loop dependencies not installed: {exc}")
+
+        prev = engine._MACHINE
+        try:
+            sm = engine.reset_machine(JadeFarmConfig(fast_start=True, auto_restart=True))
+            sm.ctx.specialist_acquired = False
+            sm.ctx.want_restart = False
+
+            def make_runner(fmt: str, model: str):
+                r = object.__new__(loop_mod.Runner)
+                r.brain = SimpleNamespace(endpoint=lambda _role: SimpleNamespace(format=fmt, model=model))
+                r._surveyed = None
+                r._companion_done = False
+                r._crystal_full = None
+                r._crystal_fails = {}
+                r._spotlight_opened = set()
+                r._survey_waits = {}
+                r._details = {}
+                r._node = "1-1"
+                r.portraits = object()
+                r.ledger = SimpleNamespace(node_kinds={})
+                r.ready_prepare = mock.Mock(return_value=None)
+                r._read_companions = mock.Mock()
+                r._open_crystals = mock.Mock(return_value=None)
+                return r
+
+            # 1) 非 jade_farm 不受影响（即使全局 _MACHINE 存在且 fast_start=True）
+            normal = make_runner("openai", "gpt-4o")
+            self.assertFalse(normal._is_jade_farm())
+            self.assertFalse(normal._jade_farm_skip_scout())
+            self.assertFalse(normal._jade_farm_wants_abandon())
+
+            # 2) jade_farm 且未拿到采购专员：跳过 survey_plane / SURVEY_WAITS / _read_companions / _identify_unknown，不置位标记
+            jf = make_runner("jade_farm", "cw-jade-farm")
+            self.assertTrue(jf._is_jade_farm())
+            self.assertTrue(jf._jade_farm_skip_scout())
+            with mock.patch.object(loop_mod, "read_panel", return_value=None), \
+                 mock.patch.object(loop_mod, "find", return_value=None), \
+                 mock.patch.object(loop_mod.time, "sleep") as m_sleep:
+                res = jf.macros(None, [], "1-1")
+                self.assertIsNone(res)
+                m_sleep.assert_not_called()
+                jf._read_companions.assert_not_called()
+                self.assertIsNone(jf._surveyed)
+                self.assertFalse(jf._companion_done)
+                # _identify_unknown 立即返回 None，不调用 ready_prepare
+                jf.ready_prepare.reset_mock()
+                self.assertIsNone(jf._identify_unknown(1, SimpleNamespace(image=None), []))
+                jf.ready_prepare.assert_not_called()
+
+                # 3) want_restart 已置位时，连 _open_crystals 和 ready_prepare 也跳过
+                sm.ctx.want_restart = True
+                jf.ready_prepare.reset_mock()
+                self.assertIsNone(jf.macros(None, [], "1-1"))
+                jf.ready_prepare.assert_not_called()
+                jf._open_crystals.assert_not_called()
+
+                # 4) 拿到采购专员后，自动恢复侦察（_surveyed 和 _companion_done 仍为空）
+                sm.ctx.want_restart = False
+                sm.ctx.specialist_acquired = True
+                self.assertFalse(jf._jade_farm_skip_scout())
+                res2 = jf.macros(None, [], "1-1")
+                self.assertIsNotNone(res2)
+                self.assertIn("等界面静下来再收集", res2)
+                m_sleep.assert_called_once_with(1.5)
+        finally:
+            engine._MACHINE = prev
 
     def test_jade_in_shop_sells_clutter_instead_of_refresh_and_ignores_failed_slot(self) -> None:
         base_facts = (

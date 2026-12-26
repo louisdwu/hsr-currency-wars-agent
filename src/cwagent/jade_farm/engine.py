@@ -79,6 +79,14 @@ def wants_abandon() -> bool:
         return bool(_MACHINE.ctx.want_restart and _MACHINE.cfg.auto_restart)
 
 
+def fast_start_skip_scout() -> bool:
+    """供 orchestrator/loop.py 查询：拿到采购专员前跳过开局全局侦察。"""
+    with _LOCK:
+        if _MACHINE is None:
+            return False
+        return bool(_MACHINE.cfg.fast_start and not _MACHINE.ctx.specialist_acquired)
+
+
 def mark_abandoned() -> None:
     """loop.py 在 quit_dialog 点击「放弃并结算」后调用，递增重开计数并清空本局状态。"""
     with _LOCK:

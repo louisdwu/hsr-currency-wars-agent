@@ -23,6 +23,7 @@ class JadeFarmConfig:
 
     # 自动重开开关：条件未达成时放弃并结算重开；遇到未识别界面始终暂停不乱点
     auto_restart: bool = True
+    fast_start: bool = True  # 拿到采购专员前跳过开局全局侦察（收集节点/读奇遇伙伴/认未知卡），拿到后自动补齐
     max_restarts: int = 50
     default_difficulty: str = "A6-1"  # 本策略运行默认难度（一律使用 A6-1）
 

@@ -1315,13 +1315,42 @@ class Runner:
         self._items_cache = list(merged)
         return merged
 
+    def _is_jade_farm(self) -> bool:
+        endpoint = getattr(self.brain, "endpoint", None)
+        if endpoint is None:
+            return False
+        try:
+            profile = endpoint(role_of("prepare"))
+        except Exception:  # noqa: BLE001
+            return False
+        if profile is None:
+            return False
+        from ..jade_farm.adapter import is_jade_farm_model
+
+        return getattr(profile, "format", None) == "jade_farm" or is_jade_farm_model(getattr(profile, "model", None))
+
+    def _jade_farm_skip_scout(self) -> bool:
+        if not self._is_jade_farm():
+            return False
+        from ..jade_farm.engine import fast_start_skip_scout
+
+        return fast_start_skip_scout()
+
+    def _jade_farm_wants_abandon(self) -> bool:
+        if not self._is_jade_farm():
+            return False
+        from ..jade_farm.engine import wants_abandon
+
+        return wants_abandon()
+
     @measured("inspect")
     def _identify_unknown(self, n: int, frame, boxes: list[TextBox]) -> tuple | None:
         """头像认不出的角色卡:点开看详情面板里的名字(M7A 的做法),把卡面存成这个角色的头像模板,之后直接认。
         只在商店收起、界面静止时做,每个节点最多 DETAIL_PER_NODE 张。返回最新的(画面, 文字);没做事返回 None。
         先按眼前这一帧看有没有认不出的卡,没有就不去收商店。"""
         node = self._node
-        if self.portraits is None or not node or self._details.get(node, 0) >= DETAIL_PER_NODE:
+        if (self.portraits is None or not node or self._details.get(node, 0) >= DETAIL_PER_NODE
+                or self._jade_farm_skip_scout()):
             return None
         now = self.portraits.read(frame.image, shop_open=self.prepare.shop_now(boxes))
         if not any(not s.empty and s.name is None and not s.mark and not _is_item(s, boxes) for s in now):
@@ -1715,15 +1744,18 @@ class Runner:
             return None
         plane = node.split("-")[0]
         full = self._crystal_full is not None and self._crystal_full[0] == node   # 等模型腾出备战席,出战前再开
-        pending_companion = plane == "1" and not self._companion_done   # 奇遇伙伴整局只读一次,第一位面读
+        skip_scout = self._jade_farm_skip_scout()
+        skip_crystals = full or self._jade_farm_wants_abandon()
+        pending_survey = plane != self._surveyed and not skip_scout
+        pending_companion = plane == "1" and not self._companion_done and not skip_scout   # 奇遇伙伴整局只读一次,第一位面读
         boss = "boss" in self.ledger.node_kinds.get(node, ()) or find(boxes, SPOTLIGHT_BUTTON) is not None
         pending_spotlight = boss and node not in self._spotlight_opened
-        if (plane == self._surveyed and (full or self._crystal_fails.get(node, 0) >= CRYSTAL_TRIES)
+        if (not pending_survey and (skip_crystals or self._crystal_fails.get(node, 0) >= CRYSTAL_TRIES)
                 and not pending_companion and not pending_spotlight):
             return None   # 没有要做的
         ready = self.ready_prepare(boss=boss)
         if ready is None:
-            if plane != self._surveyed and self._survey_waits.get(node, 0) < SURVEY_WAITS:
+            if pending_survey and self._survey_waits.get(node, 0) < SURVEY_WAITS:
                 # 新位面还没收集节点和词条:先别叫模型(Codex 2026-11-16 那局 1-1 开局弹窗没静下来,
                 # 固定流程被跳过,模型在 1-1 决策时没有节点序列和词条,1-2 才补上)
                 self._survey_waits[node] = self._survey_waits.get(node, 0) + 1
@@ -1731,7 +1763,7 @@ class Runner:
                 return f"等界面静下来再收集本位面的节点(第 {self._survey_waits[node]} 次)"
             return None
         frame, boxes = ready
-        if plane != self._surveyed:
+        if pending_survey:
             # 打不开位面详情(节点图标正在播动画时点击会被吞,2026-11-16 实机)就下个回合再试。
             # survey_plane 内部已经等了两轮、点了两次,所以这里给 2 次机会就够,别把一个位面拖太久
             tries = self._survey_tries[plane] = self._survey_tries.get(plane, 0) + 1
@@ -1764,7 +1796,7 @@ class Runner:
             # 详情页左下角列着本局所有伙伴,悬停读气泡。读不到下个节点再试一次,不影响备战。
             self._read_companions()
             return "读取本局奇遇伙伴"
-        if not full:
+        if not skip_crystals:
             did = self._open_crystals(frame.image)
             if did is not None:
                 return did

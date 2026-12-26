@@ -51,6 +51,7 @@ python3 -m cwagent.jade_farm codes
 
 ```yaml
 auto_restart: true
+fast_start: true  # 拿到采购专员前跳过开局全局侦察（收集节点/读伙伴/认未知卡），拿到后自动补齐
 default_difficulty: A6-1
 require_preferred_portal: true
 preferred_portals: [彩虹时代]

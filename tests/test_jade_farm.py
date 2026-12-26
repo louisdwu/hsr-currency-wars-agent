@@ -460,7 +460,8 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         sm_ok = JadeFarmStateMachine()
         _, ta_ok = sm_ok.decide(parse_messages([{"role": "user", "content": msg_ok}]))
         types = [a["type"] for a in ta_ok["actions"]]
-        self.assertEqual(types, ["click", "drag", "click"])
+        self.assertEqual(types, ["click", "drag", "wait", "click"])
+        self.assertAlmostEqual(ta_ok["actions"][2]["seconds"], 0.35)
         self.assertFalse(sm_ok.ctx.social_acquired)
         self.assertTrue(sm_ok.ctx.pending_social_pick)
 
@@ -2053,6 +2054,84 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         view_packed = parse_messages([{"role": "user", "content": msg_packed}])
         sells_packed = sm._plan_sell_useless_bench(view_packed, JadePhase.TRANSITION)
         self.assertEqual({a["index"] for a in sells_packed}, {1, 2})
+
+    def test_spotlight_choice_step58_compact_lineup_marks_and_refresh_budget(self) -> None:
+        # 20261226-164259 step 58 实机回放：90 金币 + 知更鸟•晴歌在 back[2] + 1刷新还剩8次
+        step58_prompt = (
+            "## 当前界面\n"
+            "程序判断的界面类型:spotlight_choice\n"
+            "## 最近确认的局面数字(非本界面实时读数)\n"
+            "节点 1-9,小队生命 最后确认 7(1-9 备战;当前未读到),金币 最后确认 90(1-9 备战;当前未读到),等级 5,经验 4/20,上场 5/5\n"
+            "阵容:前台 万敌、忘归人、那刻夏;后台 娜塔莎、知更鸟•晴歌\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "\n"
+            "## 截图标号\n"
+            "1=返回备战界面;2=选择一个角色获得主角光环;3=1刷新还剩8次;4=连携追击;5=纳米改件;"
+            "6=特殊羁绊追击;7=装备;8=行动后有15%概率使行动;9=提前100%。;10=适配角色;11=刷新;12=刷新;"
+            "13=尚未选择主角角色和光环;14=角色详情;15=确认;16=持有;17=90;"
+            "18~21=光环界面前台1~4;22~27=光环界面后台1~6;28=主角空位\n"
+        )
+        v58 = parse_messages([{"role": "user", "content": step58_prompt}])
+        self.assertEqual(v58.gold, 90)
+        self.assertEqual(v58.spotlight_refresh_left, 8)
+        self.assertEqual([u.name for u in v58.front], ["万敌", "忘归人", "那刻夏"])
+        self.assertEqual([u.name for u in v58.back], ["娜塔莎", "知更鸟•晴歌"])
+        self.assertEqual(v58.back[1].index, 2)
+        self.assertIn("知更鸟•晴歌", [u.name for u in v58.board_units()])
+        self.assertEqual([c.title for c in v58.choices], ["连携追击", "纳米改件"])
+        self.assertEqual([c.mark for c in v58.choices], [4, 5])
+
+        # 首轮未出社交光环 → 使用刷新按钮标号 11，绝不误判缺少水鸟而重开
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_spotlight_miss=True))
+        _, out1 = sm.decide(v58)
+        self.assertFalse(sm.ctx.want_restart)
+        self.assertEqual(out1["actions"][0]["type"], "click")
+        self.assertEqual(out1["actions"][0]["mark"], 11)
+
+        # 第二次刷新交替使用右侧刷新按钮标号 12
+        _, out1b = sm.decide(v58)
+        self.assertFalse(sm.ctx.want_restart)
+        self.assertEqual(out1b["actions"][0]["type"], "click")
+        self.assertEqual(out1b["actions"][0]["mark"], 12)
+
+        # 右侧卡（mark 5）刷出社交达人 → 点 mark 5、拖 back[2] (0.422, 0.700) -> (0.500, 0.407)、wait 0.35、点确认
+        social_prompt = step58_prompt.replace("5=纳米改件;", "5=社交达人;")
+        v_social = parse_messages([{"role": "user", "content": social_prompt}])
+        sm_pick = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_spotlight_miss=True))
+        _, out_pick = sm_pick.decide(v_social)
+        acts = out_pick["actions"]
+        self.assertEqual([a["type"] for a in acts], ["click", "drag", "wait", "click"])
+        self.assertEqual(acts[0]["mark"], 5)
+        self.assertAlmostEqual(acts[1]["x"], 0.422)
+        self.assertAlmostEqual(acts[1]["y"], 0.700)
+        self.assertAlmostEqual(acts[1]["x2"], 0.500)
+        self.assertAlmostEqual(acts[1]["y2"], 0.407)
+        self.assertAlmostEqual(acts[2]["seconds"], 0.35)
+        self.assertAlmostEqual(acts[3]["x"], 0.504)
+        self.assertAlmostEqual(acts[3]["y"], 0.882)
+        self.assertFalse(sm_pick.ctx.social_acquired)
+        self.assertTrue(sm_pick.ctx.pending_social_pick)
+
+        # 刷新次数为 0 且无社交光环 → 立即标记重开并返回备战界面
+        exhausted_prompt = step58_prompt.replace("3=1刷新还剩8次;", "3=1刷新还剩0次;")
+        v_ex = parse_messages([{"role": "user", "content": exhausted_prompt}])
+        self.assertEqual(v_ex.spotlight_refresh_left, 0)
+        sm_ex = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_spotlight_miss=True))
+        _, out_ex = sm_ex.decide(v_ex)
+        self.assertTrue(sm_ex.ctx.want_restart)
+        self.assertEqual(out_ex["actions"][0]["type"], "click")
+        self.assertAlmostEqual(out_ex["actions"][0]["x"], 0.922)
+        self.assertAlmostEqual(out_ex["actions"][0]["y"], 0.060)
+
+        # 同块内同时出现详细前台/后台与紧凑阵容行时，优先详细行（保留星级/费用/坐标）
+        detailed_prompt = step58_prompt + (
+            "- 前台:1号 万敌 2星(1费、前台) (0.410,0.451)\n"
+            "- 后台:1号 娜塔莎 1星(1费、后台) (0.322,0.638);2号 知更鸟•晴歌 2星(2费、前后台) (0.380,0.638)\n"
+        )
+        v_det = parse_messages([{"role": "user", "content": detailed_prompt}])
+        self.assertEqual(len(v_det.front), 1)
+        self.assertEqual(v_det.front[0].stars, 2)
+        self.assertEqual(v_det.back[1].stars, 2)
 
 
 if __name__ == "__main__":

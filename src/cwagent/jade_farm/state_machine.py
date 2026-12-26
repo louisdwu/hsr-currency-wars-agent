@@ -557,10 +557,12 @@ class JadeFarmStateMachine:
 
         # 优先在左右光环卡里找社交达人 / 社交大师
         has_social_card = False
+        chosen_mark: int | None = None
         chosen_xy = SPOTLIGHT_CARD_LEFT
         for i, c in enumerate(view.choices[:2]):
             if is_social_spotlight(f"{c.title} {c.desc}"):
                 has_social_card = True
+                chosen_mark = c.mark
                 chosen_xy = SPOTLIGHT_CARD_LEFT if i == 0 else SPOTLIGHT_CARD_RIGHT
                 break
 
@@ -571,14 +573,28 @@ class JadeFarmStateMachine:
                 if "光环采购" in view.portal
                 else self.cfg.max_spotlight_rerolls_plane1
             )
-            if view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
+            has_refresh_left = view.spotlight_refresh_left is None or view.spotlight_refresh_left > 0
+            if has_refresh_left and view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
                 if view.gold is None or view.gold >= 1:
                     self.ctx.spotlight_rerolls_used += 1
-                    rf_xy = SPOTLIGHT_REFRESH_LEFT if (self.ctx.spotlight_rerolls_used % 2 == 1) else SPOTLIGHT_REFRESH_RIGHT
-                    return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used}/{max_rerolls})"}]}
+                    pick_left = self.ctx.spotlight_rerolls_used % 2 == 1
+                    reason = f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used}/{max_rerolls})"
+                    refresh_marks = [
+                        idx for idx, lbl in sorted(view.marks.items()) if lbl.strip() == "刷新"
+                    ]
+                    if len(refresh_marks) >= 2:
+                        rf_mark = refresh_marks[0] if pick_left else refresh_marks[1]
+                        return {"actions": [{"type": "click", "mark": rf_mark, "reason": reason}]}
+                    rf_xy = SPOTLIGHT_REFRESH_LEFT if pick_left else SPOTLIGHT_REFRESH_RIGHT
+                    return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": reason}]}
+            exhausted_msg = (
+                "光环卡刷新次数已耗尽且未刷出社交达人/社交大师"
+                if view.spotlight_refresh_left is not None and view.spotlight_refresh_left <= 0
+                else "光环卡未刷出社交达人/社交大师"
+            )
             if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
-                return self._return_spotlight_to_restart("光环卡未刷出社交达人/社交大师")
-            return self._pause(f"光环卡未刷出社交达人/社交大师（已刷 {self.ctx.spotlight_rerolls_used} 次），请人工选择或等二位面重选")
+                return self._return_spotlight_to_restart(exhausted_msg)
+            return self._pause(f"{exhausted_msg}（已刷 {self.ctx.spotlight_rerolls_used} 次），请人工选择或等二位面重选")
 
         # 确定水鸟在光环选择界面缩略图里的坐标
         wb_xy: tuple[float, float] | None = None
@@ -594,10 +610,16 @@ class JadeFarmStateMachine:
 
         # 不做乐观写入，等待 _sync_facts 从 view.has_social_on_water_bird() 确认
         self.ctx.pending_social_pick = True
+        pick_action = (
+            {"type": "click", "mark": chosen_mark, "reason": "选中社交达人/社交大师光环卡"}
+            if chosen_mark is not None
+            else {"type": "click", "x": chosen_xy[0], "y": chosen_xy[1], "reason": "选中社交达人/社交大师光环卡"}
+        )
         return {
             "actions": [
-                {"type": "click", "x": chosen_xy[0], "y": chosen_xy[1], "reason": "选中社交达人/社交大师光环卡"},
+                pick_action,
                 {"type": "drag", "x": wb_xy[0], "y": wb_xy[1], "x2": SPOTLIGHT_CENTER_DROP[0], "y2": SPOTLIGHT_CENTER_DROP[1], "reason": f"将 {WATER_BIRD} 拖入主角空位（严禁选同谐鸟）"},
+                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                 {"type": "click", "x": SPOTLIGHT_CONFIRM[0], "y": SPOTLIGHT_CONFIRM[1], "reason": "确认主角光环"},
             ]
         }

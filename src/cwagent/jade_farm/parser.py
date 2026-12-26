@@ -99,6 +99,7 @@ class GameView:
     last_tool_text: str = ""
     tool_history: list[str] = field(default_factory=list)
     spotlight_reselect_left: int = 0
+    spotlight_refresh_left: int | None = None
     strategy_refreshes_left: list[int] = field(default_factory=list)
     strategy_refresh_marks: list[int] = field(default_factory=list)
 
@@ -404,12 +405,14 @@ def _parse_known_facts(text: str, view: GameView) -> None:
 
 
 _CHOICE_SKIP_RE = re.compile(
-    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|请选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度)"
+    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|请选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度|选择一个角色|特殊羁绊|适配角色|尚未选择|角色详情|光环界面|主角空位|装备$|持有$)"
 )
 _NOISE_LABEL_RE = re.compile(r"^[\s\-·•.,，。!?！？:;：；()（）]+$")
 _DIFFICULTY_LABEL_RE = re.compile(r"^[\s\-·•—]*难度[\s\-·•—]*$")
 _SENTENCE_END_RE = re.compile(r"[。，、；;,.!?！？]$")
 _REFRESH_COUNT_RE = re.compile(r"^刷新次数\s*[:：]?\s*\d+$")
+_PURE_DIGIT_RE = re.compile(r"^\d+$")
+_NOISE_SUBSTR_RE = re.compile(r"刷新还剩|\d+%")
 
 
 def _is_valid_choice_label(label: str) -> bool:
@@ -421,6 +424,8 @@ def _is_valid_choice_label(label: str) -> bool:
         or _NOISE_LABEL_RE.match(clean)
         or _DIFFICULTY_LABEL_RE.match(clean)
         or _REFRESH_COUNT_RE.match(clean)
+        or _PURE_DIGIT_RE.match(clean)
+        or _NOISE_SUBSTR_RE.search(clean)
     ):
         return False
     if len(clean) <= 1:
@@ -601,14 +606,45 @@ def _parse_hud_and_zones(text: str, view: GameView) -> None:
         view.pop_cur = int(m_pop.group(1))
         view.pop_cap = int(m_pop.group(2))
 
+    _COMPACT_EMPTY = {"(空)", "（空）", "空", "无", "暂无"}
+    has_detailed_front = False
+    has_detailed_back = False
+    compact_front: list[UnitSlot] | None = None
+    compact_back: list[UnitSlot] | None = None
+
     for line in text.splitlines():
         s = line.strip().lstrip("-•* ").strip()
         if s.startswith(("前台:", "前台：")):
             _, body = re.split(r"[:：]", s, maxsplit=1)
             view.front = _parse_zone_line("front", body)
+            has_detailed_front = True
         elif s.startswith(("后台:", "后台：")):
             _, body = re.split(r"[:：]", s, maxsplit=1)
             view.back = _parse_zone_line("back", body)
+            has_detailed_back = True
+        elif s.startswith(("阵容:", "阵容：")):
+            _, body = re.split(r"[:：]", s, maxsplit=1)
+            for seg in re.split(r"[;；]", body):
+                seg = seg.strip()
+                m_f = re.match(r"前台\s+(.+)", seg)
+                if m_f:
+                    parsed: list[UnitSlot] = []
+                    for raw_name in m_f.group(1).split("、"):
+                        name = raw_name.strip()
+                        if not name or name in _COMPACT_EMPTY:
+                            continue
+                        parsed.append(UnitSlot(zone="front", index=len(parsed) + 1, name=name, stars=1, empty=False))
+                    compact_front = parsed
+                    continue
+                m_b = re.match(r"后台\s+(.+)", seg)
+                if m_b:
+                    parsed = []
+                    for raw_name in m_b.group(1).split("、"):
+                        name = raw_name.strip()
+                        if not name or name in _COMPACT_EMPTY:
+                            continue
+                        parsed.append(UnitSlot(zone="back", index=len(parsed) + 1, name=name, stars=1, empty=False))
+                    compact_back = parsed
         elif s.startswith(("备战席:", "备战席：")):
             _, body = re.split(r"[:：]", s, maxsplit=1)
             view.bench = _parse_zone_line("bench", body)
@@ -621,6 +657,11 @@ def _parse_hud_and_zones(text: str, view: GameView) -> None:
             view.equipment = _parse_equipment_line(s)
         elif s.startswith("道具栏"):
             view.items = _parse_items_line(s)
+
+    if not has_detailed_front and compact_front is not None and not view.front:
+        view.front = compact_front
+    if not has_detailed_back and compact_back is not None and not view.back:
+        view.back = compact_back
 
 
 def parse_messages(messages: list[dict[str, Any]]) -> GameView:
@@ -731,6 +772,17 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
             if m_lbl:
                 view.portal_refresh_left = int(m_lbl.group(1))
                 break
+
+    if view.screen == "spotlight_choice":
+        for label in view.marks.values():
+            m_srf = re.search(r"刷新还剩\s*(\d+)\s*次", label)
+            if m_srf:
+                view.spotlight_refresh_left = int(m_srf.group(1))
+                break
+        if view.spotlight_refresh_left is None:
+            m_srf = re.search(r"刷新还剩\s*(\d+)\s*次", latest_text)
+            if m_srf:
+                view.spotlight_refresh_left = int(m_srf.group(1))
 
     if view.screen == "strategy_choice":
         card_refreshes = [

@@ -413,9 +413,11 @@ class ProjectorFarmStateMachine:
         ctx = self.ctx
         if ctx.pause_reason:
             return self._pause(ctx.pause_reason)
+        if gold is None:
+            return self._pause("黑市界面读不到右下角金币数量，无法判断是否不足一包，已暂停（请检查金币显示/OCR）")
         bundle_cost = int(self.cfg.projector_bundle_cost)
         # 一直刷新轮换商品、买完美投影仪，直到金币不足一包 → 关闭黑市回备战复制阿哈换钱
-        if gold is not None and gold < bundle_cost:
+        if gold < bundle_cost:
             return {
                 "actions": [
                     {

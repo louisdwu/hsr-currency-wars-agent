@@ -304,6 +304,16 @@ class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
         self.assertEqual(sm.ctx.refresh_cost, 10)
         self.assertEqual(ta["actions"][0]["type"], "pause")
 
+    def test_black_market_without_gold_pauses(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        msg = (
+            "## 当前界面\n程序判断的界面类型:black_market\n"
+            "## 截图标号\n1=轮换商品;2=完美投影仪;3=刷新轮换商品\n"
+        )
+        _, ta = sm.decide(view(msg))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertIn("金币", ta["actions"][0]["reason"])
+
     def test_buy_failure_pauses_with_reason(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
         _, ta = sm.decide(view(market_msg(gold=20)))
@@ -362,6 +372,28 @@ class ProjectorFarmLoopGuardTests(unittest.TestCase):
         normal = make_runner("openai", "gpt-4o", turns=8)
         self.assertFalse(normal._is_projector_farm())
         self.assertEqual(normal._prepare_max_turns(), 9)
+
+    def test_black_market_gold_is_read_from_bottom_right_hud(self) -> None:
+        try:
+            from types import SimpleNamespace
+            from unittest import mock
+            from cwagent.orchestrator import loop as loop_mod
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"loop dependencies not installed: {exc}")
+
+        r = object.__new__(loop_mod.Runner)
+        r.brain = SimpleNamespace(endpoint=lambda _role: SimpleNamespace(format="openai", model="cw-projector-farm"))
+        r.ocr = object()
+        frame = SimpleNamespace(image=object())
+        with mock.patch.object(loop_mod, "read_gold", return_value=7) as m:
+            hint = r._projector_black_market_gold_hint(frame)
+        m.assert_called_once()
+        self.assertEqual(hint.strip(), "金币 7")
+        # 注入后 jade_farm parser 能读出 view.gold，黑市循环才会在 <9 时退出
+        v = view("## 当前界面\n程序判断的界面类型:black_market\n" + hint.strip() + "\n## 截图标号\n1=刷新轮换商品\n")
+        self.assertEqual(v.gold, 7)
+        with mock.patch.object(loop_mod, "read_gold", return_value=None):
+            self.assertEqual(r._projector_black_market_gold_hint(frame), "")
 
 
 class ProjectorFarmAdapterTests(unittest.TestCase):

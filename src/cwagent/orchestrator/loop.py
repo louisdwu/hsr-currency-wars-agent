@@ -1347,6 +1347,14 @@ class Runner:
         """projector_farm 在同一备战阶段反复买投影仪/复制阿哈，不能用普通决策轮次上限强制出战。"""
         return 1_000_000 if self._is_projector_farm() else self.prepare_turns + 1
 
+    def _projector_black_market_gold_hint(self, frame) -> str:
+        """projector_farm 在黑市界面监控右下角金币数量（read_gold 读金币图标旁的数字）。"""
+        try:
+            gold = read_gold(frame.image, self.ocr)
+        except Exception:  # noqa: BLE001
+            gold = None
+        return f"\n金币 {gold}" if gold is not None else ""
+
     def _jade_farm_skip_scout(self) -> bool:
         if self._is_projector_farm():
             return True
@@ -2349,6 +2357,9 @@ class Runner:
             hints = TEA_BREAK_HINT
         elif screen in OVERLAY_HINTS:
             hints = OVERLAY_HINTS[screen]
+        if screen == "black_market" and self._is_projector_farm():
+            # 黑市界面没有结构化的「金币 N」文本：直接读右下角金币图标旁的数字并写进提示词
+            hints = (hints + self._projector_black_market_gold_hint(frame)).strip()
         if screen == "garden":
             listed = chimeras.describe(chimeras.read_options(boxes), self._chimeras,
                                        refresh=chimeras.refresh_button(boxes))

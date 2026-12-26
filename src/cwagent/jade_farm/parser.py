@@ -318,6 +318,23 @@ def _parse_marks(section_text: str) -> dict[int, str]:
     marks: dict[int, str] = {}
     for line in section_text.splitlines():
         for part in line.split(";"):
+            m_range = re.match(r"\s*(\d+)\s*~\s*(\d+)\s*=\s*(.+?)\s*$", part)
+            if m_range:
+                start, end = int(m_range.group(1)), int(m_range.group(2))
+                if end < start or (end - start) > 20:
+                    continue
+                label = m_range.group(3).strip()
+                m_rhs = re.match(r"^(.*?)(\d+)\s*~\s*(\d+)$", label)
+                if m_rhs:
+                    prefix = m_rhs.group(1)
+                    v_start, v_end = int(m_rhs.group(2)), int(m_rhs.group(3))
+                    if (v_end - v_start) == (end - start):
+                        for offset in range(end - start + 1):
+                            marks[start + offset] = f"{prefix}{v_start + offset}"
+                else:
+                    for idx in range(start, end + 1):
+                        marks[idx] = label
+                continue
             m = re.match(r"\s*(\d+)\s*=\s*(.+?)\s*$", part)
             if m:
                 marks[int(m.group(1))] = m.group(2).strip()

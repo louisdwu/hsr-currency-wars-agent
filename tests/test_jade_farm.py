@@ -1530,6 +1530,94 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         finally:
             engine._MACHINE = prev
 
+    def test_parse_range_merged_marks_step24_25_26(self) -> None:
+        # 20261226-152518_cw-jade-farm steps 24 -> 25 -> 26 回放：
+        # 标号合并如 9~10=刷新次数0~1 或 10~12=刷新次数1 必须正确展开，避免漏刷免费刷新提前放弃
+        step24 = (
+            "## 条目说明\n"
+            "- [投资策略] 黄金投资:获得金币。\n"
+            "- [投资策略] 公司严选:强化千星商会。\n"
+            "- [投资策略] 彩虹补给:获得随机装备。\n"
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=黄金投资;6=公司严选;7=彩虹补给;10~12=刷新次数1;13=确认\n"
+        )
+        step25 = (
+            "## 执行结果\n- 点击「刷新次数1」\n\n"
+            "## 现在的界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=黄金投资;6=公司严选;7=奋斗协议;8=复50点小队生命值。;9~10=刷新次数0~1;11=刷新次数1;12=确认\n\n"
+            "## 新出现的条目\n"
+            "- [投资策略] 奋斗协议:回复50点小队生命值。\n"
+        )
+        step26 = (
+            "## 执行结果\n- 点击「刷新次数1」\n\n"
+            "## 现在的界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=黄金投资;6=公司严选;7=打通上下游·彩;8=成提高4%。;9~10=刷新次数0~1;11=刷新次数0;12=确认\n\n"
+            "## 新出现的条目\n"
+            "- [投资策略] 打通上下游·彩:加成提高4%。\n"
+        )
+
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_first_strategy_miss=True))
+
+        msgs_24 = [{"role": "user", "content": step24}]
+        v24 = parse_messages(msgs_24)
+        self.assertEqual(v24.marks[10], "刷新次数1")
+        self.assertEqual(v24.marks[11], "刷新次数1")
+        self.assertEqual(v24.marks[12], "刷新次数1")
+        self.assertEqual(v24.strategy_refresh_marks, [10, 11, 12])
+        _, out24 = sm.decide(v24)
+        self.assertEqual(out24["actions"][0]["type"], "click")
+        self.assertEqual(out24["actions"][0]["mark"], 10)
+        self.assertFalse(sm.ctx.want_restart)
+
+        msgs_25 = msgs_24 + [{"role": "assistant", "content": ""}, {"role": "tool", "content": step25}]
+        v25 = parse_messages(msgs_25)
+        self.assertEqual(v25.marks[9], "刷新次数0")
+        self.assertEqual(v25.marks[10], "刷新次数1")
+        self.assertEqual(v25.marks[11], "刷新次数1")
+        self.assertEqual(v25.strategy_refresh_marks, [10, 11])
+        _, out25 = sm.decide(v25)
+        self.assertEqual(out25["actions"][0]["type"], "click")
+        self.assertIn(out25["actions"][0]["mark"], (10, 11))
+        self.assertFalse(sm.ctx.want_restart)
+
+        msgs_26 = msgs_25 + [{"role": "assistant", "content": ""}, {"role": "tool", "content": step26}]
+        v26 = parse_messages(msgs_26)
+        self.assertEqual(v26.marks[9], "刷新次数0")
+        self.assertEqual(v26.marks[10], "刷新次数1")
+        self.assertEqual(v26.marks[11], "刷新次数0")
+        self.assertEqual(v26.strategy_refresh_marks, [10])
+        _, out26 = sm.decide(v26)
+        self.assertEqual(out26["actions"][0]["type"], "click")
+        self.assertEqual(out26["actions"][0]["mark"], 10)
+        self.assertFalse(sm.ctx.want_restart)
+
+        # 边界情况：前缀带冒号/空格、逆序/跨度过大/不匹配范围均安全处理
+        edge_msg = (
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1~2=刷新次数:0~1;3~4=刷新次数 0~1;5~6=试用;7~6=逆序;8~9=刷新次数1~0;10~11=刷新次数0~5;12~40=超长;13~abc=非法\n"
+        )
+        v_edge = parse_messages([{"role": "user", "content": edge_msg}])
+        self.assertEqual(v_edge.marks[1], "刷新次数:0")
+        self.assertEqual(v_edge.marks[2], "刷新次数:1")
+        self.assertEqual(v_edge.marks[3], "刷新次数 0")
+        self.assertEqual(v_edge.marks[4], "刷新次数 1")
+        self.assertEqual(v_edge.marks[5], "试用")
+        self.assertEqual(v_edge.marks[6], "试用")
+        self.assertNotIn(7, v_edge.marks)
+        self.assertNotIn(8, v_edge.marks)
+        self.assertNotIn(10, v_edge.marks)
+        self.assertNotIn(12, v_edge.marks)
+        self.assertNotIn(13, v_edge.marks)
+        self.assertEqual(v_edge.strategy_refresh_marks, [2, 4])
+
 
 if __name__ == "__main__":
     unittest.main()

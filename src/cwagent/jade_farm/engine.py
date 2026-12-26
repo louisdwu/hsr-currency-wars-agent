@@ -1,55 +1,436 @@
-"""线程安全的 jade_farm 引擎入口与日志轮转（接口与 cwagent.rulebot.engine 对齐）。"""
+"""线程安全的 jade_farm 引擎入口与按局 JSONL 日志（接口与 cwagent.rulebot.engine 对齐）。"""
 
 from __future__ import annotations
 
+import datetime as _dt
+import json
+import os
+import re
+import shutil
 import threading
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .config import JadeFarmConfig, load_config
-from .parser import parse_messages
+from .knowledge import is_jade, is_water_bird
+from .parser import GameView, parse_messages
 from .state_machine import JadeFarmStateMachine, JadePhase
 
 _LOCK = threading.RLock()
 _MACHINE: JadeFarmStateMachine | None = None
-_MAX_LOG_BYTES = 5 * 1024 * 1024
-_LOG_BACKUPS = 3
+
+_ENV_LOG_DIR = "CWAGENT_JADE_FARM_LOG_DIR"
+_ENV_DISABLE_LOG = "CWAGENT_DISABLE_JADE_FARM_LOG"
+_DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ERR_KEYWORDS = ("失败", "不能", "无法", "拦截", "不足", "未找到", "灰色", "不可使用", "是空的", "已满")
 
 
-def _default_log_path(cfg: JadeFarmConfig | None = None) -> Path:
+def _logging_disabled() -> bool:
+    val = os.environ.get(_ENV_DISABLE_LOG, "").strip().lower()
+    return val in ("1", "true", "yes", "on")
+
+
+def _default_log_dir(cfg: JadeFarmConfig | None = None) -> Path:
+    env_dir = os.environ.get(_ENV_LOG_DIR, "").strip()
+    if env_dir:
+        return Path(env_dir)
     if cfg and cfg.log_path:
-        return Path(cfg.log_path)
+        p = Path(cfg.log_path)
+        if p.suffix.lower() in (".log", ".jsonl"):
+            return p.parent / p.stem
+        return p
     try:
         from .. import paths
 
-        return paths.data_dir() / "jade_farm.log"
+        return paths.data_dir() / "jade_farm"
     except Exception:
-        return Path("data") / "jade_farm.log"
+        return Path("data") / "jade_farm"
 
 
-def _log(line: str, *, log_path: Path | None = None) -> None:
-    target = log_path or _default_log_path()
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() and target.stat().st_size >= _MAX_LOG_BYTES:
-            for i in range(_LOG_BACKUPS - 1, 0, -1):
-                src = target.with_name(f"{target.name}.{i}")
-                dst = target.with_name(f"{target.name}.{i + 1}")
-                if src.exists():
-                    src.replace(dst)
-            target.replace(target.with_name(f"{target.name}.1"))
-        ts = time.strftime("%Y-%m-%d %H:%M:%S")
-        with target.open("a", encoding="utf-8") as f:
-            f.write(f"[{ts}] {line}\n")
-    except OSError:
-        pass
+def _node_tuple(node: str) -> tuple[int, int]:
+    m = re.match(r"^\s*(\d+)\s*-\s*(\d+)", node or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _extract_error(text: str) -> str:
+    if not text:
+        return ""
+    hits = [line.strip() for line in text.splitlines() if line.strip() and any(k in line for k in _ERR_KEYWORDS)]
+    if not hits:
+        return ""
+    merged = " | ".join(hits[:2])
+    return merged[:160]
+
+
+def _summarize_action(action: dict[str, Any]) -> str:
+    typ = str(action.get("type") or "")
+    reason = str(action.get("reason") or "")
+    if typ == "buy":
+        m = re.search(r"购入\s*([^\s；;]+)", reason)
+        return f"buy:{m.group(1)}" if m else f"buy:slot{action.get('slot', '?')}"
+    if typ == "sell":
+        m = re.search(r"出售备战席无用角色\s*([^\s（(]+)", reason)
+        if m:
+            return f"sell:{m.group(1)}"
+        return f"sell:{action.get('zone', '?')}[{action.get('index', '?')}]"
+    if typ == "move":
+        return f"move:{action.get('zone', '?')}[{action.get('index', '?')}]->{action.get('to_zone', '?')}[{action.get('to_index', '?')}]"
+    if typ == "buy_exp":
+        times = int(action.get("times") or 1)
+        return f"buy_exp*{times}" if times > 1 else "buy_exp"
+    if typ == "wait":
+        return f"wait:{action.get('seconds', '?')}s"
+    if typ == "key":
+        return f"key:{action.get('key', '?')}"
+    if typ == "click_text":
+        return f"click:{action.get('text', '?')}"
+    if typ == "click":
+        if "刷新光环卡" in reason:
+            m = re.search(r"\((\d+/\d+)\)", reason)
+            return f"click:刷新光环({m.group(1)})" if m else "click:刷新光环"
+        if "单卡免费刷新" in reason:
+            m = re.search(r"当前\s*(\d+)\s*张", reason)
+            return f"click:刷策略({m.group(1)})" if m else "click:刷策略"
+        for pat in (r"选择投资环境：([^；;]+)", r"选择投资策略：([^；;]+)", r"暂选「([^」]+)」", r"选中补给组：([^；;]+)", r"选中遭遇奖励：([^；;]+)"):
+            m = re.search(pat, reason)
+            if m:
+                return f"click:{m.group(1)}"
+        if "社交达人" in reason or "社交大师" in reason:
+            return "click:社交光环"
+        if "mark" in action:
+            return f"click:m{action['mark']}"
+        return f"click:({action.get('x')},{action.get('y')})"
+    if typ == "drag":
+        return "drag:水鸟->主角" if "知更鸟" in reason else "drag"
+    if typ == "pause":
+        return f"pause:{reason[:80]}"
+    return typ or "unknown"
+
+
+@dataclass
+class _ActiveRun:
+    run_id: int
+    ctx_seq: int
+    path: Path
+    rel_path: str
+    started_at: str
+    started_mono: float
+    steps: int = 0
+    portal: str = ""
+    strategies: list[str] = field(default_factory=list)
+    wb: bool = False
+    soc: bool = False
+    sp: int = 0
+    max_lv: int | None = None
+    max_node: str = ""
+    jade_max_stars: int = 0
+    jade_3star: bool = False
+    refresh: int = 0
+    spotlight_rerolls: int = 0
+    buys: int = 0
+    sells: int = 0
+    pauses: int = 0
+    last_phase: str = ""
+    last_screen: str = ""
+    last_ts: str = ""
+    last_action_reason: str = ""
+
+
+class JadeRunLogger:
+    """按局写入 JSONL 明细 + summary.jsonl 单行索引，并按天清理过期日志。"""
+
+    def __init__(self, *, log_dir: Path | None = None, keep_days: int = 7) -> None:
+        self._explicit_dir = log_dir
+        self._keep_days = max(1, int(keep_days))
+        self._active: _ActiveRun | None = None
+        self._next_run_id = 1
+        self._last_cleanup_day = ""
+
+    def _root(self, cfg: JadeFarmConfig | None = None) -> Path:
+        return self._explicit_dir if self._explicit_dir is not None else _default_log_dir(cfg)
+
+    def _keep(self, cfg: JadeFarmConfig | None = None) -> int:
+        if cfg is not None:
+            return max(1, int(cfg.log_keep_days))
+        return self._keep_days
+
+    def _maybe_cleanup(self, root: Path, today: _dt.date, keep_days: int) -> None:
+        day_str = today.isoformat()
+        if self._last_cleanup_day == day_str:
+            return
+        self._last_cleanup_day = day_str
+        cutoff = today - _dt.timedelta(days=keep_days - 1)
+        if not root.exists():
+            return
+        for child in root.iterdir():
+            if not child.is_dir() or not _DATE_DIR_RE.match(child.name):
+                continue
+            try:
+                child_date = _dt.date.fromisoformat(child.name)
+            except ValueError:
+                continue
+            if child_date < cutoff:
+                shutil.rmtree(child, ignore_errors=True)
+        summary_path = root / "summary.jsonl"
+        if summary_path.exists():
+            try:
+                kept: list[str] = []
+                changed = False
+                for line in summary_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        obj = json.loads(line)
+                        ts_day = str(obj.get("ts") or "")[:10]
+                        if _DATE_DIR_RE.match(ts_day) and _dt.date.fromisoformat(ts_day) < cutoff:
+                            changed = True
+                            continue
+                    except Exception:
+                        pass
+                    kept.append(line)
+                if changed:
+                    tmp = summary_path.with_suffix(".jsonl.tmp")
+                    tmp.write_text(("\n".join(kept) + "\n") if kept else "", encoding="utf-8")
+                    tmp.replace(summary_path)
+            except OSError:
+                pass
+
+    def _append_json(self, path: Path, payload: dict[str, Any]) -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def _open_run(self, root: Path, ctx_seq: int, now: _dt.datetime, keep_days: int) -> _ActiveRun:
+        self._maybe_cleanup(root, now.date(), keep_days)
+        run_id = self._next_run_id
+        self._next_run_id += 1
+        day_dir = now.strftime("%Y-%m-%d")
+        hhmmss = now.strftime("%H%M%S")
+        candidate = root / day_dir / f"run_{hhmmss}_{run_id:04d}.jsonl"
+        suffix = 2
+        while candidate.exists():
+            candidate = root / day_dir / f"run_{hhmmss}_{run_id:04d}_{suffix}.jsonl"
+            suffix += 1
+        rel = candidate.relative_to(root).as_posix()
+        return _ActiveRun(
+            run_id=run_id,
+            ctx_seq=ctx_seq,
+            path=candidate,
+            rel_path=rel,
+            started_at=now.strftime("%Y-%m-%d %H:%M:%S"),
+            started_mono=time.monotonic(),
+            last_ts=now.strftime("%Y-%m-%d %H:%M:%S"),
+        )
+
+    def _ensure_run(self, root: Path, ctx_seq: int, now: _dt.datetime, keep_days: int) -> _ActiveRun:
+        if self._active is None:
+            self._active = self._open_run(root, ctx_seq, now, keep_days)
+        return self._active
+
+    def finalize(self, *, end_reason: str, cfg: JadeFarmConfig | None = None, now: _dt.datetime | None = None) -> None:
+        active = self._active
+        if active is None:
+            return
+        self._active = None
+        if active.steps <= 0:
+            return
+        root = self._root(cfg)
+        dt_now = now or _dt.datetime.now()
+        ts = dt_now.strftime("%Y-%m-%d %H:%M:%S")
+        dur_s = round(max(0.0, time.monotonic() - active.started_mono), 1)
+        reason = end_reason or active.last_action_reason or "ended"
+        self._append_json(
+            active.path,
+            {
+                "ts": ts,
+                "event": "run_end",
+                "run": active.run_id,
+                "reason": reason,
+                "steps": active.steps,
+                "dur_s": dur_s,
+            },
+        )
+        self._append_json(
+            root / "summary.jsonl",
+            {
+                "ts": ts,
+                "started_at": active.started_at,
+                "dur_s": dur_s,
+                "run": active.run_id,
+                "file": active.rel_path,
+                "end_reason": reason,
+                "steps": active.steps,
+                "portal": active.portal,
+                "strategies": active.strategies,
+                "wb": active.wb,
+                "soc": active.soc,
+                "sp": active.sp,
+                "max_lv": active.max_lv,
+                "max_node": active.max_node,
+                "jade_max_stars": active.jade_max_stars,
+                "jade_3star": active.jade_3star,
+                "refresh": active.refresh,
+                "spotlight_rerolls": active.spotlight_rerolls,
+                "buys": active.buys,
+                "sells": active.sells,
+                "pauses": active.pauses,
+                "last_phase": active.last_phase,
+                "last_screen": active.last_screen,
+            },
+        )
+
+    def record_decision(
+        self,
+        *,
+        cfg: JadeFarmConfig,
+        view: GameView,
+        tool_args: dict[str, Any],
+        ctx_seq_before: int,
+        ctx_seq_after: int,
+        reset_reason: str,
+        phase_after: str,
+        sp_period: int,
+        soc_acquired: bool,
+        jade_done: bool,
+        elapsed_s: float = 0.0,
+        now: _dt.datetime | None = None,
+    ) -> None:
+        if self._explicit_dir is None and _logging_disabled():
+            return
+        root = self._root(cfg)
+        keep_days = self._keep(cfg)
+        dt_now = now or _dt.datetime.now()
+        ts = dt_now.strftime("%Y-%m-%d %H:%M:%S")
+
+        reset_happened = ctx_seq_after != ctx_seq_before
+        end_after_write = reset_happened and view.screen in ("quit_dialog", "abandon_confirm")
+        if reset_happened and not end_after_write:
+            self.finalize(end_reason=reset_reason or "run_reset", cfg=cfg, now=dt_now)
+
+        active = self._ensure_run(root, ctx_seq_after if not end_after_write else ctx_seq_before, dt_now, keep_days)
+
+        actions = [a for a in (tool_args.get("actions") or []) if isinstance(a, dict)]
+        act_strs = [_summarize_action(a) for a in actions]
+        act_types = {str(a.get("type") or "") for a in actions}
+        is_pause = "pause" in act_types
+        is_restart = any(
+            "放弃并结算重开" in str(a.get("reason") or "")
+            or "返回备战后放弃重开" in str(a.get("reason") or "")
+            for a in actions
+        )
+        phase_changed = bool(active.last_phase and active.last_phase != phase_after and not end_after_write)
+
+        if is_pause:
+            event = "pause"
+        elif is_restart:
+            event = "restart"
+        elif phase_changed:
+            event = "phase"
+        else:
+            event = "decision"
+
+        jade_stars = view.max_stars_of(lambda u: is_jade(u.name))
+        has_wb = any(is_water_bird(u.name) for u in view.all_units())
+        err = _extract_error(view.last_tool_text)
+
+        entry: dict[str, Any] = {
+            "ts": ts,
+            "event": event,
+            "run": active.run_id,
+            "node": view.node,
+            "phase": phase_after,
+            "screen": view.screen or "unknown",
+            "acts": act_strs,
+        }
+        if view.level is not None:
+            entry["lv"] = view.level
+        if view.pop_cur is not None and view.pop_cap is not None:
+            entry["pop"] = f"{view.pop_cur}/{view.pop_cap}"
+        if view.gold is not None:
+            entry["gold"] = view.gold
+        if view.hp is not None:
+            entry["hp"] = view.hp
+        if sp_period:
+            entry["sp"] = sp_period
+        if soc_acquired:
+            entry["soc"] = True
+        if jade_stars > 0 or jade_done:
+            entry["jade"] = "3*" if jade_done else f"{jade_stars}*"
+        if elapsed_s > 0:
+            entry["dt_ms"] = round(elapsed_s * 1000, 1)
+        if err:
+            entry["err"] = err
+        if event in ("pause", "restart"):
+            entry["reason"] = str((actions[0].get("reason") if actions else "") or tool_args.get("analysis") or "")[:200]
+        elif event == "phase":
+            entry["prev_phase"] = active.last_phase
+
+        self._append_json(active.path, entry)
+
+        # 更新本局统计
+        active.steps += 1
+        active.last_ts = ts
+        active.last_screen = view.screen or "unknown"
+        if not end_after_write:
+            active.last_phase = phase_after
+        if view.portal and not active.portal:
+            active.portal = view.portal
+        for a in actions:
+            r = str(a.get("reason") or "")
+            if not active.portal:
+                m = re.search(r"选择投资环境：([^；;]+)", r)
+                if m:
+                    active.portal = m.group(1)
+            m_st = re.search(r"选择投资策略：([^；;]+)", r)
+            if m_st:
+                name = m_st.group(1)
+                if name not in active.strategies and len(active.strategies) < 6:
+                    active.strategies.append(name)
+            if "刷新光环卡" in r:
+                active.spotlight_rerolls += 1
+            t = str(a.get("type") or "")
+            if t == "refresh":
+                active.refresh += 1
+            elif t == "buy":
+                active.buys += 1
+            elif t == "sell":
+                active.sells += 1
+            elif t == "pause":
+                active.pauses += 1
+                active.last_action_reason = f"paused:{r[:120]}"
+        if has_wb:
+            active.wb = True
+        if soc_acquired:
+            active.soc = True
+        if sp_period:
+            active.sp = sp_period
+        if view.level is not None and (active.max_lv is None or view.level > active.max_lv):
+            active.max_lv = view.level
+        if view.node and _node_tuple(view.node) >= _node_tuple(active.max_node):
+            active.max_node = view.node
+        if jade_stars > active.jade_max_stars:
+            active.jade_max_stars = jade_stars
+        if jade_done:
+            active.jade_3star = True
+
+        if end_after_write:
+            self.finalize(end_reason=reset_reason or "abandoned", cfg=cfg, now=dt_now)
+
+
+_LOGGER = JadeRunLogger()
 
 
 def get_machine(cfg: JadeFarmConfig | None = None) -> JadeFarmStateMachine:
     global _MACHINE
     with _LOCK:
         if _MACHINE is None or cfg is not None:
+            if _MACHINE is not None:
+                _LOGGER.finalize(end_reason="machine_reset", cfg=_MACHINE.cfg)
             _MACHINE = JadeFarmStateMachine(cfg or load_config())
         return _MACHINE
 
@@ -57,6 +438,8 @@ def get_machine(cfg: JadeFarmConfig | None = None) -> JadeFarmStateMachine:
 def reset_machine(cfg: JadeFarmConfig | None = None) -> JadeFarmStateMachine:
     global _MACHINE
     with _LOCK:
+        if _MACHINE is not None:
+            _LOGGER.finalize(end_reason="machine_reset", cfg=_MACHINE.cfg)
         _MACHINE = JadeFarmStateMachine(cfg or load_config())
         return _MACHINE
 
@@ -69,6 +452,35 @@ def decide(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = 
         view = parse_messages(messages)
         tool_name, tool_args = machine.decide(view)
         return tool_name, tool_args
+
+
+def decide_and_log(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+) -> tuple[str, dict[str, Any], float]:
+    """执行一次决策并写入按局 JSONL 日志，返回 (tool_name, tool_args, elapsed_s)。"""
+    _ = tools
+    with _LOCK:
+        started = time.monotonic()
+        machine = get_machine()
+        seq_before = machine.ctx.run_seq
+        view = parse_messages(messages)
+        tool_name, tool_args = machine.decide(view)
+        elapsed_s = round(time.monotonic() - started, 4)
+        _LOGGER.record_decision(
+            cfg=machine.cfg,
+            view=view,
+            tool_args=tool_args,
+            ctx_seq_before=seq_before,
+            ctx_seq_after=machine.ctx.run_seq,
+            reset_reason=machine.ctx.last_reset_reason,
+            phase_after=machine.ctx.phase.value,
+            sp_period=machine.ctx.specialist_period if machine.ctx.specialist_acquired else 0,
+            soc_acquired=machine.ctx.social_acquired,
+            jade_done=machine.ctx.jade_3star_done,
+            elapsed_s=elapsed_s,
+        )
+        return tool_name, tool_args, elapsed_s
 
 
 def wants_abandon() -> bool:
@@ -94,5 +506,8 @@ def mark_abandoned() -> None:
     with _LOCK:
         if _MACHINE is None:
             return
+        reason = _MACHINE.ctx.restart_reason or "主动重开"
+        end_reason = f"abandoned:{reason}"
+        _LOGGER.finalize(end_reason=end_reason, cfg=_MACHINE.cfg)
         _MACHINE.ctx.restarts_used += 1
-        _MACHINE.ctx.reset_run(keep_restarts=True)
+        _MACHINE.ctx.reset_run(keep_restarts=True, reason=end_reason)

@@ -69,7 +69,15 @@ sell_board_clutter_for_jade: true
 prefer_level_before_roll: 6
 enable_bench_toggle_sync: true
 max_restarts: 999
+log_keep_days: 7
 ```
+
+## 日志结构
+
+- 按局存放明细：`data/jade_farm/YYYY-MM-DD/run_<HHMMSS>_<id>.jsonl`（完整 JSONL 不截断，含 `node / phase / screen / lv / pop / gold / hp / sp / soc / jade / acts / err / dt_ms`）；
+- 全局索引汇总：`data/jade_farm/summary.jsonl`（每局结束追加 1 行，含 `file` 指针、环境、策略、水鸟/社交/专员、最高等级、最远节点、刷新/买卖次数、翡翠结果、结束原因、耗时）；
+- 自动清理：按 `log_keep_days`（默认 `7` 天）清理过期的日期目录和 `summary.jsonl` 旧记录；
+- 环境变量：`CWAGENT_JADE_FARM_LOG_DIR` 可重定向日志目录，`CWAGENT_DISABLE_JADE_FARM_LOG=1` 可禁用落盘（单元测试默认禁用）。
 
 ## 当前验证状态
 

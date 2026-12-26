@@ -107,8 +107,9 @@ class JadeFarmConfig:
     max_screen_streak: int = 8
     max_unknown_steps: int = 3
 
-    # 可选日志路径（空则使用 cwagent.paths.data_dir() / "jade_farm.log"）
+    # 可选日志目录（空则使用 cwagent.paths.data_dir() / "jade_farm"；若填旧式 .log 文件路径则取同级同名目录）
     log_path: str = ""
+    log_keep_days: int = 7  # 日志保留天数，超过该天数的 YYYY-MM-DD 目录和 summary 记录会自动清理
     extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod

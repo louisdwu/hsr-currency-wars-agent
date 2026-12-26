@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import datetime as _dt
+import json
+import os
 import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 from unittest import mock
+
+# 确保单元测试不会向运行机的 data/jade_farm 写入测试日志
+os.environ.setdefault("CWAGENT_DISABLE_JADE_FARM_LOG", "1")
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
@@ -618,15 +624,139 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         acts = [sm.decide(view)[1]["actions"][0]["type"] for _ in range(4)]
         self.assertEqual(acts[-1], "pause")
 
-    def test_log_rotation_and_concurrency(self) -> None:
+    def test_per_run_jsonl_logging_summary_and_retention(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            log_p = Path(td) / "jade_farm.log"
-            log_p.write_bytes(b"x" * 128)
-            engine._log("hello", log_path=log_p)
-            with mock.patch.object(engine, "_MAX_LOG_BYTES", 64):
-                engine._log("rotated", log_path=log_p)
-            self.assertTrue((Path(td) / "jade_farm.log.1").exists())
+            root = Path(td)
+            old_day = (_dt.date.today() - _dt.timedelta(days=10)).isoformat()
+            recent_day = (_dt.date.today() - _dt.timedelta(days=2)).isoformat()
+            (root / old_day).mkdir(parents=True)
+            (root / old_day / "run_000000_0001.jsonl").write_text("{}\n", encoding="utf-8")
+            (root / recent_day).mkdir(parents=True)
+            (root / recent_day / "run_000000_0002.jsonl").write_text("{}\n", encoding="utf-8")
+            (root / "notes").mkdir(parents=True)
+            (root / "summary.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"ts": f"{old_day} 10:00:00", "run": 1}),
+                    json.dumps({"ts": f"{recent_day} 10:00:00", "run": 2}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
 
+            logger = engine.JadeRunLogger(log_dir=root, keep_days=7)
+            cfg = JadeFarmConfig(log_keep_days=7)
+            v1 = parse_messages([
+                {"role": "tool", "content": "刷新没有生效：金币不足"},
+                {"role": "user", "content": (
+                    "## 现在的界面\n程序判断的界面类型:prepare\n"
+                    "节点 1-2,小队生命 95,金币 18,等级 4,经验 0/8,上场 3/4\n"
+                    "投资环境:提前登场\n"
+                )},
+            ])
+            logger.record_decision(
+                cfg=cfg,
+                view=v1,
+                tool_args={"actions": [{"type": "buy", "slot": 1, "reason": "[transition] 购入 真珠"}]},
+                ctx_seq_before=0,
+                ctx_seq_after=0,
+                reset_reason="",
+                phase_after="transition",
+                sp_period=5,
+                soc_acquired=True,
+                jade_done=False,
+                elapsed_s=0.012,
+            )
+            # 模拟下一局开始（run_seq 递增触发上一局写入 summary.jsonl 并切换新文件）
+            v2 = parse_messages([{"role": "user", "content": (
+                "## 现在的界面\n程序判断的界面类型:environment_choice\n"
+                "## 选项\n1. 长线利好\n"
+            )}])
+            logger.record_decision(
+                cfg=cfg,
+                view=v2,
+                tool_args={"actions": [{"type": "click", "mark": 1, "reason": "选择投资环境：长线利好"}]},
+                ctx_seq_before=0,
+                ctx_seq_after=1,
+                reset_reason="new_run_environment_choice",
+                phase_after="reroll_start",
+                sp_period=0,
+                soc_acquired=False,
+                jade_done=False,
+                elapsed_s=0.005,
+            )
+
+            # 7 天清理：删除 10 天前目录与 summary 旧行，保留 2 天前与非日期目录
+            self.assertFalse((root / old_day).exists())
+            self.assertTrue((root / recent_day).exists())
+            self.assertTrue((root / "notes").exists())
+
+            today_dir = root / _dt.date.today().isoformat()
+            run_files = sorted(today_dir.glob("run_*.jsonl"))
+            self.assertEqual(len(run_files), 2)
+
+            run1_entries = [json.loads(line) for line in run_files[0].read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(run1_entries[0]["event"], "decision")
+            self.assertEqual(run1_entries[0]["node"], "1-2")
+            self.assertEqual(run1_entries[0]["lv"], 4)
+            self.assertEqual(run1_entries[0]["pop"], "3/4")
+            self.assertEqual(run1_entries[0]["gold"], 18)
+            self.assertEqual(run1_entries[0]["hp"], 95)
+            self.assertEqual(run1_entries[0]["sp"], 5)
+            self.assertTrue(run1_entries[0]["soc"])
+            self.assertEqual(run1_entries[0]["acts"], ["buy:真珠"])
+            self.assertIn("金币不足", run1_entries[0]["err"])
+            self.assertEqual(run1_entries[-1]["event"], "run_end")
+
+            summary_entries = [json.loads(line) for line in (root / "summary.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(summary_entries), 2)  # recent_day + run1
+            self.assertEqual(summary_entries[0]["run"], 2)
+            self.assertEqual(summary_entries[1]["end_reason"], "new_run_environment_choice")
+            self.assertEqual(summary_entries[1]["portal"], "提前登场")
+            self.assertEqual(summary_entries[1]["buys"], 1)
+            self.assertTrue(summary_entries[1]["soc"])
+            self.assertEqual(summary_entries[1]["sp"], 5)
+
+            # quit_dialog 触发 reset 时，放弃确认动作记在旧局文件末尾并立即落盘 summary
+            vq = parse_messages([{"role": "user", "content": "## 现在的界面\n程序判断的界面类型:quit_dialog\n"}])
+            logger.record_decision(
+                cfg=cfg,
+                view=vq,
+                tool_args={"actions": [{"type": "click_text", "text": "放弃并结算", "reason": "确认放弃并结算重开：缺水鸟"}]},
+                ctx_seq_before=1,
+                ctx_seq_after=2,
+                reset_reason="abandoned:缺水鸟",
+                phase_after="reroll_start",
+                sp_period=0,
+                soc_acquired=False,
+                jade_done=False,
+            )
+            run2_entries = [json.loads(line) for line in run_files[1].read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(run2_entries[-2]["event"], "restart")
+            self.assertEqual(run2_entries[-1]["event"], "run_end")
+            self.assertEqual(len(sorted(today_dir.glob("run_*.jsonl"))), 2)
+            summary_entries = [json.loads(line) for line in (root / "summary.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(summary_entries), 3)
+            self.assertEqual(summary_entries[2]["end_reason"], "abandoned:缺水鸟")
+
+            # 禁用环境变量生效时不落盘
+            with mock.patch.dict(os.environ, {engine._ENV_DISABLE_LOG: "1"}):
+                disabled_root = root / "disabled"
+                disabled_logger = engine.JadeRunLogger(keep_days=7)
+                with mock.patch.dict(os.environ, {engine._ENV_LOG_DIR: str(disabled_root)}):
+                    disabled_logger.record_decision(
+                        cfg=cfg,
+                        view=v1,
+                        tool_args={"actions": [{"type": "ready", "reason": "test"}]},
+                        ctx_seq_before=0,
+                        ctx_seq_after=0,
+                        reset_reason="",
+                        phase_after="transition",
+                        sp_period=0,
+                        soc_acquired=False,
+                        jade_done=False,
+                    )
+                self.assertFalse(disabled_root.exists())
+
+        # 并发安全
         engine.reset_machine(JadeFarmConfig(auto_restart=False))
         msg = [{"role": "user", "content": "## 现在的界面\n程序判断的界面类型:difficulty\n## 截图标号\n1=开始对局\n"}]
         errs: list[Exception] = []

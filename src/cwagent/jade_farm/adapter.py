@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 import uuid
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -66,7 +65,6 @@ def complete_jade_farm(
     """进程内运行三星翡翠速刷引擎，零 token、无额外端口开销。"""
     from ..llm.base import LLMResponse, ToolCall, Usage
 
-    started = time.monotonic()
     oa_messages = _to_openai_messages(messages)
     oa_tools = [
         {
@@ -79,14 +77,12 @@ def complete_jade_farm(
         }
         for t in (tools or [])
     ]
-    tool_name, tool_args = engine.decide(oa_messages, oa_tools)
+    tool_name, tool_args, elapsed_s = engine.decide_and_log(oa_messages, oa_tools)
     args_str = json.dumps(tool_args, ensure_ascii=False)
-    elapsed_s = round(time.monotonic() - started, 4)
     if on_delta is not None:
         on_delta("reset", "")
         on_delta("tool", args_str)
     call_id = f"call_{uuid.uuid4().hex[:12]}"
-    engine._log(f"{elapsed_s * 1000:.1f}ms inproc -> {tool_name} {args_str[:400]}")
     return LLMResponse(
         text="",
         reasoning="",

@@ -129,8 +129,10 @@ class MachineContext:
     screen_streak: int = 0
     unknown_streak: int = 0
     last_action_sig: str = ""
+    run_seq: int = 0
+    last_reset_reason: str = ""
 
-    def reset_run(self, *, keep_restarts: bool = True) -> None:
+    def reset_run(self, *, keep_restarts: bool = True, reason: str = "") -> None:
         restarts = self.restarts_used if keep_restarts else 0
         self.phase = JadePhase.REROLL_START
         self.specialist_acquired = False
@@ -151,6 +153,8 @@ class MachineContext:
         self.screen_streak = 0
         self.unknown_streak = 0
         self.last_action_sig = ""
+        self.run_seq += 1
+        self.last_reset_reason = reason
 
 
 class JadeFarmStateMachine:
@@ -260,7 +264,7 @@ class JadeFarmStateMachine:
     def _sync_facts(self, view: GameView) -> None:
         # 新局检测：节点回到 1-1 或从结算/首页进入
         if view.node == "1-1" and self.ctx.last_node and self.ctx.last_node != "1-1":
-            self.ctx.reset_run(keep_restarts=True)
+            self.ctx.reset_run(keep_restarts=True, reason=f"node_back_to_1_1:{self.ctx.last_node}")
         if view.node:
             self.ctx.last_node = view.node
 
@@ -1476,7 +1480,7 @@ class JadeFarmStateMachine:
                 m_quit = view.mark_of(r"(放弃|结束)并结算")
                 self.ctx.restarts_used += 1
                 reason = self.ctx.restart_reason or "主动重开"
-                self.ctx.reset_run(keep_restarts=True)
+                self.ctx.reset_run(keep_restarts=True, reason=f"abandoned:{reason}")
                 if m_quit is not None:
                     return {"actions": [{"type": "click", "mark": m_quit, "reason": f"确认放弃并结算重开：{reason}"}]}
                 return {"actions": [{"type": "click_text", "text": "放弃并结算", "reason": f"确认放弃并结算重开：{reason}"}]}
@@ -1501,7 +1505,8 @@ class JadeFarmStateMachine:
         if view.screen == "abandon_confirm":
             if self.ctx.want_restart and self.cfg.auto_restart:
                 self.ctx.restarts_used += 1
-                self.ctx.reset_run(keep_restarts=True)
+                reason = self.ctx.restart_reason or "主动重开"
+                self.ctx.reset_run(keep_restarts=True, reason=f"abandoned:{reason}")
                 return {"actions": [{"type": "click", "x": ABANDON_CONFIRM_POINT[0], "y": ABANDON_CONFIRM_POINT[1], "reason": "确认放弃并结算以重新开局"}]}
             return self._pause("出现放弃并结算确认框，但未处于重开流程，已暂停")
         if view.screen == "spotlight_info":
@@ -1566,7 +1571,7 @@ class JadeFarmStateMachine:
             or bool(self.ctx.spotlight_deploy_retries)
         )
         if view.screen in ("home", "mode_select", "difficulty") and dirty_run_state:
-            self.ctx.reset_run(keep_restarts=True)
+            self.ctx.reset_run(keep_restarts=True, reason=f"new_run_screen:{view.screen}")
         elif (
             view.screen == "environment_choice"
             and not self.ctx.want_restart
@@ -1577,7 +1582,7 @@ class JadeFarmStateMachine:
                 or self.ctx.jade_3star_done
             )
         ):
-            self.ctx.reset_run(keep_restarts=True)
+            self.ctx.reset_run(keep_restarts=True, reason="new_run_environment_choice")
 
         phase = self._update_phase(view)
 

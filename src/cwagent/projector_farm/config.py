@@ -23,8 +23,9 @@ class ProjectorFarmConfig:
     max_screen_streak: int = 8           # 同屏同动作连续次数熔断
     max_drag_failures: int = 2           # 拖投影仪失败达到次数后暂停
     close_market_before_use: bool = True  # 黑市买完先关闭面板再使用投影仪
-    # 黑市入口若没有 OCR 标号时的兜底坐标（归一化 0~1）；不填则按标号「黑市/黑市商店」点击
-    open_market_xy: tuple[float, float] | None = None
+    # 黑市入口是「黑市主理人」羁绊右边的图标（没有可 OCR 的文字标号）；
+    # 默认坐标按 1280x720 实机截图换算（中心约 (163,176)），可在 data/projector_farm.yaml 覆盖
+    open_market_xy: tuple[float, float] | None = (0.127, 0.244)
     # 刷新成本/收益保护：每买一包投影仪为一个周期，周期内刷新累计花费达到该值时暂停
     # （留 1 金利润余量；阿哈 5 费时一包利润 6，7 费时 12；0 表示不限制）
     max_refresh_spend_per_cycle: int = 0

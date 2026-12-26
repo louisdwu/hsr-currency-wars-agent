@@ -206,6 +206,13 @@ class ProjectorFarmParsingAndBasicTests(unittest.TestCase):
         self.assertAlmostEqual(ta2["actions"][0]["x"], 0.31)
         self.assertAlmostEqual(ta2["actions"][0]["y"], 0.27)
 
+        # 默认坐标：黑市主理人羁绊右侧图标（无文字标号也能打开）
+        sm3 = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        _, ta3 = sm3.decide(view(prep_msg(gold=20, items=0, marks="1=商店;2=刷新")))
+        self.assertEqual(ta3["actions"][0]["type"], "click")
+        self.assertAlmostEqual(ta3["actions"][0]["x"], 0.127)
+        self.assertAlmostEqual(ta3["actions"][0]["y"], 0.244)
+
     def test_unknown_screen_pauses(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
         _, ta = sm.decide(view("## 当前界面\n程序判断的界面类型:totally_unknown_modal\n"))

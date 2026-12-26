@@ -1687,7 +1687,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             r._key = lambda screen, _sig: screen
             r.episode = None
             r.prepare_turns = 5
-            r.ledger = SimpleNamespace(node_kinds={}, stable_len=lambda: 0)
+            r.ledger = SimpleNamespace(node_kinds={}, stable_len=lambda: 0, kinds_near=lambda _node: set())
             r.portraits = None
             r.equipment_reader = None
             r.ready_prepare = mock.Mock(return_value=None)

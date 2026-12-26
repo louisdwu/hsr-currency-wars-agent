@@ -202,9 +202,8 @@ class ProjectorFarmStateMachine:
         return max(0, int(self.cfg.projectors_per_bundle) * int(cost) - int(self.cfg.projector_bundle_cost))
 
     def _refresh_budget(self, view: GameView) -> int:
-        if int(self.cfg.max_refresh_spend_per_cycle) > 0:
-            return int(self.cfg.max_refresh_spend_per_cycle)
-        return self._bundle_profit(view)
+        """每轮允许花在「刷新轮换商品」上的金币上限；0 表示不限制（一直刷到金币不足一包，再回去复制）。"""
+        return max(0, int(self.cfg.max_refresh_spend_per_cycle))
 
     # ------------------------------------------------------------ 上一步结果核对
     def _reconcile(self, view: GameView) -> None:
@@ -256,12 +255,6 @@ class ProjectorFarmStateMachine:
                     cost = before - gold
                     ctx.refresh_cost = cost
                     ctx.cycle_refresh_spend += cost
-                budget = self._refresh_budget(view)
-                if budget > 0 and ctx.cycle_refresh_spend >= budget:
-                    ctx.pause_reason = (
-                        f"周期内刷新轮换商品已花 {ctx.cycle_refresh_spend} 金，达到单包利润 {budget} 金；"
-                        "继续刷新会亏钱，已暂停（可手动补货或调大 max_refresh_spend_per_cycle）"
-                    )
             return
 
         if ctx.pending_drag is not None:
@@ -416,21 +409,26 @@ class ProjectorFarmStateMachine:
         if gold is None:
             return self._pause("黑市界面读不到右下角金币数量，无法判断是否不足一包，已暂停（请检查金币显示/OCR）")
         bundle_cost = int(self.cfg.projector_bundle_cost)
-        # 一直刷新轮换商品、买完美投影仪，直到金币不足一包 → 关闭黑市回备战复制阿哈换钱
-        if gold < bundle_cost:
+
+        def _close_to_copy(reason: str) -> dict[str, Any]:
+            ctx.cycle_refresh_spend = 0
             return {
                 "actions": [
                     {
                         "type": "click",
                         "x": BLACK_MARKET_CLOSE[0],
                         "y": BLACK_MARKET_CLOSE[1],
-                        "reason": (
-                            f"金币 {gold} 不足一包 {bundle_cost} 金，停止买投影仪，关闭黑市回备战复制阿哈换钱"
-                            f"（本轮已买 {ctx.bought_bundles} 包）"
-                        ),
+                        "reason": reason,
                     }
                 ]
             }
+
+        # 一直刷新轮换商品、买完美投影仪，直到金币不足一包 → 关闭黑市回备战复制阿哈换钱
+        if gold < bundle_cost:
+            return _close_to_copy(
+                f"金币 {gold} 不足一包 {bundle_cost} 金，停止买投影仪，关闭黑市回备战复制阿哈换钱"
+                f"（本轮已买 {ctx.bought_bundles} 包）"
+            )
 
         pmark = _find_projector_mark(view)
         rmark = _find_refresh_mark(view)
@@ -441,7 +439,7 @@ class ProjectorFarmStateMachine:
             nonlocal cost
             if rmark is None:
                 return None
-            if cost > 0 and budget > 0 and ctx.cycle_refresh_spend + cost >= budget:
+            if budget > 0 and cost > 0 and ctx.cycle_refresh_spend + cost >= budget:
                 return None
             ctx.market_needs_refresh = False
             ctx.pending_refresh = True
@@ -453,7 +451,8 @@ class ProjectorFarmStateMachine:
                         "mark": rmark,
                         "reason": (
                             f"点击「刷新轮换商品」刷新黑市轮换商品找完美投影仪"
-                            f"（本周期刷新已花 {ctx.cycle_refresh_spend}/{budget or '∞'} 金，单次 {ctx.refresh_cost if ctx.refresh_cost is not None else '未知'} 金）"
+                            f"（本周期刷新已花 {ctx.cycle_refresh_spend}/{budget or '∞'} 金，单次 {ctx.refresh_cost if ctx.refresh_cost is not None else '未知'} 金；"
+                            f"当前金币 {gold}）"
                         ),
                     }
                 ]
@@ -465,8 +464,9 @@ class ProjectorFarmStateMachine:
                 return act
             if rmark is None:
                 return self._pause("黑市界面找不到「刷新轮换商品」按钮/标号，无法继续刷新轮换商品")
-            return self._pause(
-                f"刷新黑市会超过单包利润（周期已花 {ctx.cycle_refresh_spend}，单次约 {cost}，利润上限 {budget}），已暂停避免亏钱"
+            return _close_to_copy(
+                f"继续刷新轮换商品会超过本轮刷新上限（已花 {ctx.cycle_refresh_spend}，单次约 {cost}，上限 {budget}），"
+                "关闭黑市回备战复制阿哈换钱"
             )
 
         if pmark is not None:
@@ -485,13 +485,14 @@ class ProjectorFarmStateMachine:
                 ]
             }
 
-        # 没有完美投影仪：继续点「刷新轮换商品」
+        # 没有完美投影仪：继续点「刷新轮换商品」；达到刷新上限就回备战复制
         act = _refresh_action()
         if act is not None:
             return act
         if rmark is not None:
-            return self._pause(
-                f"黑市没有完美投影仪，且继续刷新会超过单包利润（周期已花 {ctx.cycle_refresh_spend}，单次约 {cost}，利润 {budget}），已暂停"
+            return _close_to_copy(
+                f"黑市没有完美投影仪，继续刷新会超过本轮刷新上限（已花 {ctx.cycle_refresh_spend}，单次约 {cost}，上限 {budget}），"
+                "关闭黑市回备战复制阿哈换钱"
             )
         return self._pause("黑市界面既没有完美投影仪也没有「刷新轮换商品」按钮，已暂停请人工确认黑市商品")
 

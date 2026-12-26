@@ -272,37 +272,43 @@ class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
         self.assertEqual(sm.ctx.cycle_refresh_spend, 1)
         self.assertEqual(ta["actions"][0]["mark"], 2)           # 再买
 
-    def test_refresh_no_projector_keeps_refreshing_until_budget(self) -> None:
+    def test_refresh_no_projector_until_gold_low_closes_to_copy(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
-        # 已测出刷新成本 1 金
-        sm.ctx.refresh_cost = 1
-        # 黑市没有完美投影仪，只有刷新按钮
+        # 黑市没有完美投影仪：一直点「刷新轮换商品」，即使刷新花费超过单包利润也不暂停
+        sm.ctx.refresh_cost = 4
         no_proj = "1=轮换商品;2=刷新轮换商品;3=冶金炉;4=9"
         _, ta = sm.decide(view(market_msg(gold=20, marks=no_proj)))
         self.assertEqual(ta["actions"][0]["type"], "click")
         self.assertEqual(ta["actions"][0]["mark"], 2)
-        # 每次刷新 -1；累计 1~4 金时仍可继续点击下一次刷新
-        gold = 20
-        for expected_spend in range(1, 5):
-            gold -= 1
-            _, ta = sm.decide(view(market_msg(gold=gold, marks=no_proj)))
-            self.assertEqual(ta["actions"][0]["type"], "click", f"累计花费 {expected_spend} 时应继续刷新")
-            self.assertEqual(sm.ctx.cycle_refresh_spend, expected_spend)
-        # 第 5 次刷新后累计 5 金（利润 6 金），再刷会到 6 金 = 不赚钱，暂停
-        gold -= 1
-        _, ta = sm.decide(view(market_msg(gold=gold, marks=no_proj)))
-        self.assertEqual(sm.ctx.cycle_refresh_spend, 5)
-        self.assertEqual(ta["actions"][0]["type"], "pause")
-
-    def test_expensive_refresh_pauses_immediately(self) -> None:
-        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
-        no_proj = "1=轮换商品;2=刷新轮换商品;3=冶金炉"
-        _, ta = sm.decide(view(market_msg(gold=100, marks=no_proj)))
+        # 刷新花 4 金（20→16），继续刷新
+        _, ta = sm.decide(view(market_msg(gold=16, marks=no_proj)))
+        self.assertEqual(sm.ctx.cycle_refresh_spend, 4)
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 刷新花 4 金（16→12），继续刷新
+        _, ta = sm.decide(view(market_msg(gold=12, marks=no_proj)))
+        self.assertEqual(sm.ctx.cycle_refresh_spend, 8)
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 刷新后金币 8 < 9：不暂停，关闭黑市回备战复制阿哈换钱
+        _, ta = sm.decide(view(market_msg(gold=8, marks=no_proj)))
         self.assertEqual(ta["actions"][0]["type"], "click")
-        # 刷新一次花了 10 金 > 单包利润 6 金
-        _, ta = sm.decide(view(market_msg(gold=90, marks=no_proj)))
-        self.assertEqual(sm.ctx.refresh_cost, 10)
-        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+        self.assertIn("不足一包", ta["actions"][0]["reason"])
+        self.assertNotEqual(ta["actions"][0]["type"], "pause")
+
+    def test_configured_refresh_budget_closes_to_copy_not_pause(self) -> None:
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig(max_refresh_spend_per_cycle=5))
+        sm.ctx.refresh_cost = 2
+        no_proj = "1=轮换商品;2=刷新轮换商品;3=冶金炉"
+        _, ta = sm.decide(view(market_msg(gold=20, marks=no_proj)))
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 第一次刷新 -2，累计 2，仍可再刷
+        _, ta = sm.decide(view(market_msg(gold=18, marks=no_proj)))
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        # 第二次刷新后累计 4，再刷到 6 会超过上限 5 → 关闭黑市回去复制，不暂停
+        _, ta = sm.decide(view(market_msg(gold=16, marks=no_proj)))
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertAlmostEqual(ta["actions"][0]["x"], 0.006)
+        self.assertIn("刷新上限", ta["actions"][0]["reason"])
 
     def test_black_market_without_gold_pauses(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())

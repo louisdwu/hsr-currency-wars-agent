@@ -25,8 +25,8 @@ class ProjectorFarmConfig:
     # 黑市入口是「黑市主理人」羁绊右边的图标（没有可 OCR 的文字标号）；
     # 默认坐标按 1280x720 实机截图换算（中心约 (163,176)），可在 data/projector_farm.yaml 覆盖
     open_market_xy: tuple[float, float] | None = (0.127, 0.244)
-    # 刷新成本/收益保护：每买一包投影仪为一个周期，周期内刷新累计花费达到该值时暂停
-    # （留 1 金利润余量；阿哈 5 费时一包利润 6，7 费时 12；0 表示不限制）
+    # 刷新轮换商品每轮最多花多少金币（0=不限制，一直刷新/买投影仪直到金币不足一包再回去复制；
+    # 设为正数时达到上限只关闭黑市回备战复制，不暂停）
     max_refresh_spend_per_cycle: int = 0
     log_path: str = ""
     log_keep_days: int = 7

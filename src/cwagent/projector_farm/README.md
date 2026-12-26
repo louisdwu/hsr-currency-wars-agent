@@ -29,7 +29,8 @@
 ## 安全与暂停
 
 - 金币达到 `target_gold` → 暂停（`pause`）。
-- 黑市买投影仪后金币没减少/有失败提示、拖投影仪连续失败、卖复制体失败、没有投影仪且金币不足 9、找不到黑市入口/刷新按钮、刷新累计成本达到单包利润 → 暂停并写明原因，不乱点。
+- 黑市买投影仪后金币没减少/有失败提示、拖投影仪连续失败、卖复制体失败、没有投影仪且金币不足 9、找不到黑市入口/刷新按钮 → 暂停并写明原因，不乱点。
+- 黑市金币不足一包（<9 金）或达到 `max_refresh_spend_per_cycle`（默认 0 不限制）→ 关闭黑市回备战复制阿哈，不暂停。
 - 遇到未适配界面（spotlight_choice、结算等）→ 暂停保留现场；茶歇仍选右侧回血；开拓商店直接关闭。
 - 日志：`data/projector_farm/<日期>/decisions.jsonl` 与 `summary.jsonl`（可用 `CWAGENT_PROJECTOR_FARM_LOG_DIR` 改目录、`CWAGENT_DISABLE_PROJECTOR_FARM_LOG=1` 关闭）。
 

@@ -68,10 +68,10 @@ def _summarize_action(action: dict[str, Any]) -> str:
     typ = str(action.get("type") or "")
     reason = str(action.get("reason") or "")
     if typ == "click":
+        if "刷新轮换" in reason:
+            return "click:刷新轮换商品"
         if "完美投影仪" in reason:
             return "click:买完美投影仪"
-        if "刷新" in reason and "轮换" in reason:
-            return "click:刷新轮换商品"
         if "黑市" in reason:
             return "click:打开黑市"
         if "关闭" in reason:

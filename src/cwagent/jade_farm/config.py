@@ -64,6 +64,10 @@ class JadeFarmConfig:
     lineup_code_16: str = VIDEO_16_TRAITS_CODE
     lineup_code_extra_8: str = VIDEO_REMAINING_8_TRAITS_CODE
 
+    # 经济与清理无用备战席角色
+    auto_sell_for_interest: bool = True
+    interest_gold_cap: int = 50  # 货币战争利息上限（50 金吃满 5 利息）
+
     # 熔断与安全保护
     max_screen_streak: int = 8
     max_unknown_steps: int = 3

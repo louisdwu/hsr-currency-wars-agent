@@ -538,12 +538,26 @@ class JadeFarmStateMachine:
                     score = 1000
             elif phase in (JadePhase.REROLL_START, JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT, JadePhase.SURVIVE_FOR_5_COST):
                 n = norm_name(s.name)
+                board_full = (
+                    view.pop_cur is not None
+                    and view.pop_cap is not None
+                    and view.pop_cur >= view.pop_cap
+                )
+                on_board_equiv = sum(
+                    9 if u.stars >= 3 else (3 if u.stars == 2 else 1)
+                    for u in view.board_units()
+                    if norm_name(u.name) == n
+                )
+                total_equiv = view.count_copies_equiv(lambda u: norm_name(u.name) == n)
                 if n == norm_name(self.cfg.transition_carry):
-                    score = 900
-                elif any(n == norm_name(t) for t in TRANSITION_PREFERRED):
-                    score = 450
-                elif s.name in SUSTAIN_ROLES:
-                    score = 400
+                    # 过渡主 C 升到 2 星即可停买攒钱吃利息（不盲追 3 星）
+                    if view.max_stars_of(lambda u: norm_name(u.name) == n) < 2:
+                        score = 900
+                elif not board_full or (on_board_equiv > 0 and total_equiv % 3 == 2):
+                    if any(n == norm_name(t) for t in TRANSITION_PREFERRED):
+                        score = 450
+                    elif s.name in SUSTAIN_ROLES:
+                        score = 400
             if score > 0:
                 scored.append((score, s.slot))
         scored.sort(key=lambda kv: (-kv[0], kv[1]))
@@ -593,6 +607,11 @@ class JadeFarmStateMachine:
         if view.level is not None and view.level < self.cfg.prefer_level_before_roll:
             if view.gold is not None and view.gold >= 4 + self.cfg.min_gold_for_roll:
                 return {"actions": [{"type": "buy_exp", "times": 1, "reason": f"升至 {self.cfg.prefer_level_before_roll} 级提高容错"}]}
+
+        # 5) 卖掉备战席无用 1 星杂卡腾格子并补充刷新资金（严禁动 anchor/翡翠/水鸟/5费）
+        sell_actions = self._plan_sell_useless_bench(view, JadePhase.ROLL_JADE_3STAR)
+        if sell_actions:
+            return {"actions": sell_actions}
 
         # 4) 检查金币是否够刷新
         can_refresh = view.free_refreshes > 0 or (
@@ -793,6 +812,11 @@ class JadeFarmStateMachine:
         if deploy_actions:
             return {"actions": deploy_actions}
 
+        # 3) 及时卖掉备战席无用 1 星杂卡以获取利息 / 腾备战席
+        sell_actions = self._plan_sell_useless_bench(view, phase)
+        if sell_actions:
+            return {"actions": sell_actions}
+
         # 若处于 3 星翡翠后的黑市/16羁绊阶段，优先留给规划器或提醒用户当前进度
         if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
             if actions:
@@ -804,6 +828,98 @@ class JadeFarmStateMachine:
         if actions:
             return {"actions": actions}
         return {"actions": [{"type": "ready", "reason": f"[{phase.value}] 过渡阶段保血攒钱吃利息"}]}
+
+    def _plan_sell_useless_bench(self, view: GameView, phase: JadePhase, *, max_sells: int = 4) -> list[dict[str, Any]]:
+        """及时卖掉备战席上的无用 1 星角色以获取利息/腾格子，严格保护核心卡。"""
+        if not self.cfg.auto_sell_for_interest:
+            return []
+        bench_units = view.bench_units()
+        if not bench_units:
+            return []
+
+        board_full = (
+            view.pop_cur is not None
+            and view.pop_cap is not None
+            and view.pop_cur >= view.pop_cap
+        )
+        # 未满人口且不是 D 翡翠阶段时不卖（先留着上场）
+        if not board_full and phase != JadePhase.ROLL_JADE_3STAR:
+            # 例外：同谐鸟知更鸟永远无用，可直接卖
+            if not any(is_harmony_bird(u.name) for u in bench_units):
+                return []
+
+        need_gold = (
+            view.gold is None
+            or view.gold < self.cfg.interest_gold_cap
+            or phase == JadePhase.ROLL_JADE_3STAR
+            or len(bench_units) >= 6
+        )
+
+        # 避免对上一轮刚失败的格子重复发送 sell
+        failed_bench: set[int] = set()
+        if view.last_tool_text and ("不能出售" in view.last_tool_text or "是空的" in view.last_tool_text):
+            for m in re.finditer(r"卖掉备战席\s*(\d+)\s*号", view.last_tool_text):
+                failed_bench.add(int(m.group(1)))
+
+        astro_names = {norm_name(r) for r in ASTROPOLIS_ROLES}
+        elation_names = {norm_name(r) for r in ELATION_ROLES}
+        carry_norm = norm_name(self.cfg.transition_carry)
+
+        cands: list[UnitSlot] = []
+        for u in bench_units:
+            if u.index in failed_bench or u.fixed or u.is_item:
+                continue
+            if u.name in ("", "认不出", "未知"):
+                continue
+            if u.stars >= 2:
+                continue
+            if not self._safe_to_sell(view, u):
+                continue
+            if phase == JadePhase.ROLL_JADE_3STAR and u.index == self.cfg.anchor_bench_index:
+                continue
+            # 核心与 5 费锚点绝不出售
+            if is_jade(u.name) or is_water_bird(u.name) or is_aha(u.name) or is_five_cost_role(u.name, u.cost):
+                continue
+
+            # 同谐鸟永远无用，即便已满利息/未满人口也优先卖掉
+            if is_harmony_bird(u.name):
+                cands.append(u)
+                continue
+
+            if not board_full and phase != JadePhase.ROLL_JADE_3STAR:
+                continue
+            if not need_gold:
+                continue
+
+            n = norm_name(u.name)
+            # 过渡期保留过渡主 C（那刻夏）直到 3 星翡翠达成
+            if not self.ctx.jade_3star_done and n == carry_norm:
+                continue
+            # 后半程保留千星商会与欢愉卡用于凑 3 星
+            if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
+                if n in astro_names or n in elation_names:
+                    continue
+            # 若场上已有同名低星卡且凑够升 2 星的对子，暂留备战席
+            if phase != JadePhase.ROLL_JADE_3STAR:
+                board_same = [bu for bu in view.board_units() if norm_name(bu.name) == n and bu.stars < 2]
+                if board_same and view.count_copies_equiv(lambda x: norm_name(x.name) == n) % 3 == 2:
+                    continue
+
+            cands.append(u)
+
+        if not cands:
+            return []
+        # 优先卖高费杂卡，尽快跨过 10/20/30/40/50 利息档
+        cands.sort(key=lambda u: (-(u.cost or 1), -u.index))
+        return [
+            {
+                "type": "sell",
+                "zone": "bench",
+                "index": u.index,
+                "reason": f"出售备战席无用角色 {u.name}（约 +{u.cost or 1} 金）获取利息",
+            }
+            for u in cands[:max_sells]
+        ]
 
     def _safe_to_sell(self, view: GameView, unit: UnitSlot) -> bool:
         """供未来扩展卖出逻辑调用的硬安全约束。"""

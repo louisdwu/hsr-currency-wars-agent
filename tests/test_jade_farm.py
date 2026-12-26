@@ -718,6 +718,49 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(sm.decide(view)[1]["actions"][0]["type"], "wait")
         self.assertEqual(sm.decide(view)[1]["actions"][0]["type"], "pause")
 
+    def test_sells_useless_bench_units_for_interest_and_protects_core(self) -> None:
+        prompt = (
+            "## 当前界面\n"
+            "程序判断的界面类型:prepare\n"
+            "## 程序识别的局面\n"
+            "节点 1-3(战斗节点),下一节点 1-4(战斗节点),小队生命 80,金币 16,等级 4,经验 2/6,上场 4/4\n"
+            "商店(从左到右):1号 火花[试用](1 金币);2号 灵砂[试用](1 金币)\n"
+            "阵容:\n"
+            "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451);2号(空);3号(空);4号(空)\n"
+            "- 后台:1号 真珠 1星(1费、后台);2号 三月七 1星(1费、后台);3号 杨叔(奇遇占位,固定,不能拖动或出售)\n"
+            "- 备战席:1号 飞霄 1星(3费、前台);2号 知更鸟•晴歌 1星(2费、前后台);3号 银狼LV.999 1星(3费、前台);4号 知更鸟 1星(2费、前后台);5号 认不出 1星(1费)\n"
+            "## 截图标号\n1=出战\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt}])
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        acts = out["actions"]
+        # 满人口时不应继续买商店里的过渡杂卡，而应先卖备战席无用卡吃利息（高费优先、同费从右往左：银狼LV.999、飞霄、知更鸟）
+        self.assertTrue(all(a["type"] == "sell" and a["zone"] == "bench" for a in acts))
+        sold_indices = [a["index"] for a in acts]
+        self.assertEqual(sold_indices, [3, 1, 4])
+        # 严禁卖掉水鸟（2号）和认不出（5号）
+        self.assertNotIn(2, sold_indices)
+        self.assertNotIn(5, sold_indices)
+
+    def test_does_not_buy_useless_transition_card_when_board_full_and_carry_2star(self) -> None:
+        prompt = (
+            "## 当前界面\n"
+            "程序判断的界面类型:prepare\n"
+            "## 程序识别的局面\n"
+            "节点 1-4(战斗节点),下一节点 1-5(补给阶段),小队生命 75,金币 19,等级 4,经验 2/6,上场 4/4\n"
+            "商店(从左到右):1号 那刻夏[试用](1 金币);2号 托帕&账账[试用](1 金币);3号 白露[试用](1 金币)\n"
+            "阵容:\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n"
+            "- 后台:1号 真珠 1星(1费、后台);2号 三月七 1星(1费、后台);3号 杨叔(奇遇占位,固定,不能拖动或出售)\n"
+            "- 备战席:1号(空)\n"
+            "## 截图标号\n1=出战\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt}])
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, out = sm.decide(view)
+        self.assertEqual(out["actions"][0]["type"], "ready")
+
 
 if __name__ == "__main__":
     unittest.main()

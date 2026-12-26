@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import datetime as _dt
 import json
 import os
@@ -24,7 +25,11 @@ _MACHINE: JadeFarmStateMachine | None = None
 _ENV_LOG_DIR = "CWAGENT_JADE_FARM_LOG_DIR"
 _ENV_DISABLE_LOG = "CWAGENT_DISABLE_JADE_FARM_LOG"
 _DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_ERR_KEYWORDS = ("失败", "不能", "无法", "拦截", "不足", "未找到", "灰色", "不可使用", "是空的", "已满")
+_ERR_KEYWORDS = (
+    "刷新失败", "金币不足", "买不进", "不能出售", "不能刷新",
+    "无法购买", "无法刷新", "不可使用", "是空的", "已耗尽",
+)
+_NOISE_KEYWORDS = ("相比上一轮已移除", "确认按钮现在是灰色的", "「确认」按钮现在是灰色的")
 
 
 def _logging_disabled() -> bool:
@@ -54,14 +59,30 @@ def _node_tuple(node: str) -> tuple[int, int]:
     return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
+def _portal_tier(cfg: JadeFarmConfig, portal: str) -> str:
+    if not portal:
+        return ""
+    if any(p in portal for p in cfg.preferred_portals):
+        return "preferred"
+    if any(p in portal for p in cfg.acceptable_portals):
+        return "acceptable"
+    return ""
+
+
 def _extract_error(text: str) -> str:
+    """只取工具执行反馈中的明确失败短语，避免把卡牌描述与界面 diff 当错误。"""
     if not text:
         return ""
-    hits = [line.strip() for line in text.splitlines() if line.strip() and any(k in line for k in _ERR_KEYWORDS)]
+    hits: list[str] = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("(") or any(k in s for k in _NOISE_KEYWORDS):
+            continue
+        if any(k in s for k in _ERR_KEYWORDS):
+            hits.append(s)
     if not hits:
         return ""
-    merged = " | ".join(hits[:2])
-    return merged[:160]
+    return " | ".join(hits[:2])[:160]
 
 
 def _summarize_action(action: dict[str, Any]) -> str:
@@ -123,12 +144,18 @@ class _ActiveRun:
     wb: bool = False
     soc: bool = False
     sp: int = 0
+    portal_tier: str = ""
     max_lv: int | None = None
     max_node: str = ""
+    min_hp: int | None = None
     jade_max_stars: int = 0
     jade_3star: bool = False
+    gold_at_spotlight: int | None = None
+    spotlight_gold_spent: int = 0
     refresh: int = 0
     spotlight_rerolls: int = 0
+    buy_exp_count: int = 0
+    refresh_by_node: dict[str, int] = field(default_factory=dict)
     buys: int = 0
     sells: int = 0
     pauses: int = 0
@@ -266,16 +293,22 @@ class JadeRunLogger:
                 "end_reason": reason,
                 "steps": active.steps,
                 "portal": active.portal,
+                "portal_tier": active.portal_tier,
                 "strategies": active.strategies,
                 "wb": active.wb,
                 "soc": active.soc,
                 "sp": active.sp,
                 "max_lv": active.max_lv,
                 "max_node": active.max_node,
+                "min_hp": active.min_hp,
+                "gold_at_spotlight": active.gold_at_spotlight,
+                "spotlight_gold_spent": active.spotlight_gold_spent,
                 "jade_max_stars": active.jade_max_stars,
                 "jade_3star": active.jade_3star,
                 "refresh": active.refresh,
                 "spotlight_rerolls": active.spotlight_rerolls,
+                "buy_exp_count": active.buy_exp_count,
+                "refresh_by_node": active.refresh_by_node,
                 "buys": active.buys,
                 "sells": active.sells,
                 "pauses": active.pauses,
@@ -297,6 +330,7 @@ class JadeRunLogger:
         sp_period: int,
         soc_acquired: bool,
         jade_done: bool,
+        spotlight_gold_spent: int = 0,
         elapsed_s: float = 0.0,
         now: _dt.datetime | None = None,
     ) -> None:
@@ -336,7 +370,7 @@ class JadeRunLogger:
 
         jade_stars = view.max_stars_of(lambda u: is_jade(u.name))
         has_wb = any(is_water_bird(u.name) for u in view.all_units())
-        err = _extract_error(view.last_tool_text)
+        note = _extract_error(view.last_tool_text)
 
         entry: dict[str, Any] = {
             "ts": ts,
@@ -363,8 +397,8 @@ class JadeRunLogger:
             entry["jade"] = "3*" if jade_done else f"{jade_stars}*"
         if elapsed_s > 0:
             entry["dt_ms"] = round(elapsed_s * 1000, 1)
-        if err:
-            entry["err"] = err
+        if note:
+            entry["note"] = note
         if event in ("pause", "restart"):
             entry["reason"] = str((actions[0].get("reason") if actions else "") or tool_args.get("analysis") or "")[:200]
         elif event == "phase":
@@ -380,22 +414,28 @@ class JadeRunLogger:
             active.last_phase = phase_after
         if view.portal and not active.portal:
             active.portal = view.portal
+            active.portal_tier = _portal_tier(cfg, view.portal)
         for a in actions:
             r = str(a.get("reason") or "")
             if not active.portal:
                 m = re.search(r"选择投资环境：([^；;]+)", r)
                 if m:
                     active.portal = m.group(1)
+                    active.portal_tier = _portal_tier(cfg, active.portal)
             m_st = re.search(r"选择投资策略：([^；;]+)", r)
             if m_st:
                 name = m_st.group(1)
                 if name not in active.strategies and len(active.strategies) < 6:
                     active.strategies.append(name)
-            if "刷新光环卡" in r:
-                active.spotlight_rerolls += 1
             t = str(a.get("type") or "")
+            if "刷新光环卡" in r and t == "click":
+                active.spotlight_rerolls += 1
             if t == "refresh":
                 active.refresh += 1
+                if view.node:
+                    active.refresh_by_node[view.node] = active.refresh_by_node.get(view.node, 0) + 1
+            elif t == "buy_exp":
+                active.buy_exp_count += int(a.get("times") or 1)
             elif t == "buy":
                 active.buys += 1
             elif t == "sell":
@@ -403,6 +443,11 @@ class JadeRunLogger:
             elif t == "pause":
                 active.pauses += 1
                 active.last_action_reason = f"paused:{r[:120]}"
+        if view.screen == "spotlight_choice" and active.gold_at_spotlight is None and view.gold is not None:
+            active.gold_at_spotlight = view.gold
+        active.spotlight_gold_spent = max(active.spotlight_gold_spent, spotlight_gold_spent)
+        if view.hp is not None and (active.min_hp is None or view.hp < active.min_hp):
+            active.min_hp = view.hp
         if has_wb:
             active.wb = True
         if soc_acquired:
@@ -423,6 +468,16 @@ class JadeRunLogger:
 
 
 _LOGGER = JadeRunLogger()
+
+
+def _finalize_on_exit() -> None:
+    """进程被正常关闭时兜底写入 summary，避免中断导致本局无记录。"""
+    with _LOCK:
+        if _MACHINE is not None:
+            _LOGGER.finalize(end_reason="process_exit", cfg=_MACHINE.cfg)
+
+
+atexit.register(_finalize_on_exit)
 
 
 def get_machine(cfg: JadeFarmConfig | None = None) -> JadeFarmStateMachine:
@@ -478,6 +533,7 @@ def decide_and_log(
             sp_period=machine.ctx.specialist_period if machine.ctx.specialist_acquired else 0,
             soc_acquired=machine.ctx.social_acquired,
             jade_done=machine.ctx.jade_3star_done,
+            spotlight_gold_spent=machine.ctx.spotlight_gold_spent,
             elapsed_s=elapsed_s,
         )
         return tool_name, tool_args, elapsed_s

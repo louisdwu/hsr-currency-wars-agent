@@ -142,9 +142,34 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertTrue(ta["analysis"])
         self.assertEqual(ta["actions"][0]["mark"], 5)
         self.assertEqual(ta["actions"][1]["type"], "wait")
-        self.assertAlmostEqual(ta["actions"][1]["seconds"], 0.65)
+        self.assertAlmostEqual(ta["actions"][1]["seconds"], 1.2)
         self.assertEqual(ta["actions"][2]["type"], "click_text")
         self.assertEqual(ta["actions"][2]["text"], "确认")
+
+        # 上一轮已点过「经济过热」且确认按钮已亮起时，仅补点「确认」不重复点卡
+        msg_confirm_only = [
+            {
+                "role": "user",
+                "content": (
+                    "## 当前界面\n程序判断的界面类型:environment_choice\n"
+                    "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+                    "## 截图标号\n4=欢愉邀请;5=经济过热;6=白银时代;9=确认\n"
+                ),
+            },
+            {
+                "role": "tool",
+                "content": (
+                    "## 执行结果\n- 点击「经济过热」\n- 等待 0.65s\n- 点击「确认」\n\n"
+                    "## 现在的界面\n程序判断的界面类型:environment_choice\n"
+                    "(相比上一轮已移除:刷新、「确认」按钮现在是灰色的)\n"
+                    "(和上一轮相同,没再列出:截图标号)\n"
+                ),
+            },
+        ]
+        _, ta_confirm = JadeFarmStateMachine().decide(parse_messages(msg_confirm_only))
+        self.assertEqual(len(ta_confirm["actions"]), 1)
+        self.assertEqual(ta_confirm["actions"][0]["type"], "click")
+        self.assertEqual(ta_confirm["actions"][0]["mark"], 9)
 
         # 真实格式：有 1 次免费刷新时先刷新，不直接放弃重开
         msg_real_refresh = (
@@ -307,9 +332,24 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         _, ta1 = sm.decide(v_sp)
         self.assertEqual([a["slot"] for a in ta1["actions"]], [5, 1, 4])
 
+    def test_no_filler_buy_when_bench_already_covers_pop(self) -> None:
+        # 真实 20261226-201648 1-1 回放：备战席已有 4 人（>= 上限 3），不应再购入第二张散装灵砂随后立刻卖掉
+        prompt = (
+            "## 整局已知事实\n- 投资环境 经济过热\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 80,金币 5,等级 3,经验 0/4,上场 0/3\n"
+            "商店(从左到右):1号 刻律德菈[试用](1 金币);2号 托帕&账账[试用](1 金币);3号 灵砂[试用](1 金币);4号 长夜月[试用](1 金币);5号 那刻夏[试用](1 金币)\n"
+            "- 前台:1号(空);2号(空);3号(空);4号(空)\n"
+            "- 后台:1号(空);2号(空)\n"
+            "- 备战席:1号 瓦尔特 1星(1费、前后台);2号 飞霄 1星(3费、前台);3号 灵砂 1星(1费、前后台);4号 三月七 1星(1费、后台)\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, out = sm.decide(parse_messages([{"role": "user", "content": prompt}]))
+        self.assertEqual([a["slot"] for a in out["actions"]], [2, 5])  # 只买 托帕&账账 与 那刻夏，不买灵砂
+
         # 买完后金币为 0 -> 下一轮自动把那刻夏拉上场填满前台，避免 empty_front 死循环
-        msg_dep = msg_buy_sp.replace("金币 3,", "金币 0,").replace(
-            "1号 那刻夏[试用](1 金币);2号 灵砂[试用](1 金币);3号 灵砂[试用](1 金币);4号 那刻夏[试用](1 金币);5号 托帕&账账[试用](1 金币)",
+        msg_dep = prompt.replace("金币 5,", "金币 0,").replace(
+            "1号 刻律德菈[试用](1 金币);2号 托帕&账账[试用](1 金币);3号 灵砂[试用](1 金币);4号 长夜月[试用](1 金币);5号 那刻夏[试用](1 金币)",
             "1号(空);2号(空);3号(空);4号(空);5号(空)",
         )
         _, ta2 = sm.decide(parse_messages([{"role": "user", "content": msg_dep}]))
@@ -703,7 +743,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             self.assertEqual(run1_entries[0]["sp"], 5)
             self.assertTrue(run1_entries[0]["soc"])
             self.assertEqual(run1_entries[0]["acts"], ["buy:真珠"])
-            self.assertIn("金币不足", run1_entries[0]["err"])
+            self.assertIn("金币不足", run1_entries[0]["note"])
             self.assertEqual(run1_entries[-1]["event"], "run_end")
 
             summary_entries = [json.loads(line) for line in (root / "summary.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -1051,8 +1091,8 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         view = parse_messages([{"role": "user", "content": prompt}])
         sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
         _, out = sm.decide(view)
-        # 不买满人口无用过渡卡，但在 1-4+ 仍缺水鸟且金币高于 10 金保留线时会主动刷新找知更鸟•晴歌
-        self.assertEqual(out["actions"][0]["type"], "refresh")
+        # 不买满人口无用过渡卡；1-4 金币 19 先买经验升到 6 级，而不是花光商店刷新预算
+        self.assertEqual(out["actions"][0]["type"], "buy_exp")
 
     def test_default_difficulty_and_new_config_flags(self) -> None:
         cfg = JadeFarmConfig()
@@ -1492,14 +1532,14 @@ class JadeFarmStateMachineTests(unittest.TestCase):
                 restart_on_first_strategy_miss=True,
             )
         )
-        # environment_choice 无 mark 时也带 wait(0.65)
+        # environment_choice 无 mark 时也带 wait(1.2)
         msg_env_nomark = (
             "## 当前界面\n程序判断的界面类型:environment_choice\n"
             "1. 彩虹时代:棱彩策略\n"
         )
         _, out_env = sm.decide(parse_messages([{"role": "user", "content": msg_env_nomark}]))
         self.assertEqual(out_env["actions"][0]["type"], "click_text")
-        self.assertEqual(out_env["actions"][1], {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"})
+        self.assertEqual(out_env["actions"][1], {"type": "wait", "seconds": 1.2, "reason": "等待确认按钮激活"})
         self.assertEqual(out_env["actions"][2]["text"], "确认")
 
         # _enter_choice_to_restart 无 mark 时也带 wait(0.65)
@@ -2068,7 +2108,7 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertAlmostEqual(out_no_gold["actions"][0]["x"], 0.922)
 
     def test_transition_active_refresh_at_1_4_with_portal_reserve(self) -> None:
-        # 普通环境留 10 金：1-4 金币 14 刷，金币 10 停
+        # 1-4 金币 19 先买经验，金币 14 留钱（不再 1-4 连刷商店）
         msg_norm = (
             "## 整局已知事实\n- 投资环境 长线利好:刷新30次得20金币。\n"
             "## 当前界面\n程序判断的界面类型:prepare\n"
@@ -2079,17 +2119,22 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         sm = JadeFarmStateMachine()
         _, out_norm = sm.decide(parse_messages([{"role": "user", "content": msg_norm}]))
         self.assertEqual(sm.ctx.phase, JadePhase.TRANSITION)
-        self.assertEqual(out_norm["actions"][0]["type"], "refresh")
+        self.assertEqual(out_norm["actions"][0]["type"], "ready")
+        _, out_exp = sm.decide(parse_messages([{"role": "user", "content": msg_norm.replace("金币 14,", "金币 19,")}]))
+        self.assertEqual(out_exp["actions"][0]["type"], "buy_exp")
 
-        _, out_norm_low = sm.decide(parse_messages([{"role": "user", "content": msg_norm.replace("金币 14,", "金币 10,")}]))
-        self.assertEqual(out_norm_low["actions"][0]["type"], "ready")
+        # 1-7 达 6 级后按 1-9 光环目标 60 金反推保留 40 金：金币 48 刷，金币 40 停
+        msg_17 = msg_norm.replace("节点 1-4,", "节点 1-7,").replace("等级 4,", "等级 6,").replace("金币 14,", "金币 48,")
+        _, out_17 = sm.decide(parse_messages([{"role": "user", "content": msg_17}]))
+        self.assertEqual(out_17["actions"][0]["type"], "refresh")
+        _, out_17_low = sm.decide(parse_messages([{"role": "user", "content": msg_17.replace("金币 48,", "金币 40,")}]))
+        self.assertEqual(out_17_low["actions"][0]["type"], "ready")
 
-        # 光环采购留 6 金：1-4 金币 8 刷，金币 7 停
-        msg_shop = msg_norm.replace("长线利好:刷新30次得20金币。", "光环采购:刷新只需1金币。").replace("金币 14,", "金币 8,")
+        # 光环采购目标减半（1-7 保留 10 金）：金币 12 刷，金币 10 停
+        msg_shop = msg_17.replace("长线利好:刷新30次得20金币。", "光环采购:刷新只需1金币。").replace("金币 48,", "金币 12,")
         _, out_shop = sm.decide(parse_messages([{"role": "user", "content": msg_shop}]))
         self.assertEqual(out_shop["actions"][0]["type"], "refresh")
-
-        _, out_shop_low = sm.decide(parse_messages([{"role": "user", "content": msg_shop.replace("金币 8,", "金币 7,")}]))
+        _, out_shop_low = sm.decide(parse_messages([{"role": "user", "content": msg_shop.replace("金币 12,", "金币 10,")}]))
         self.assertEqual(out_shop_low["actions"][0]["type"], "ready")
 
     def test_social_without_specialist_farms_and_protects_astropolis(self) -> None:
@@ -2566,6 +2611,117 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertIn("绷带猫", sm_banned.ctx.restart_reason)
         self.assertEqual(out_banned["actions"][0]["type"], "click")
         self.assertEqual(out_banned["actions"][2]["text"], "确认")
+
+
+    def test_environment_choice_no_duplicate_confirm(self) -> None:
+        msg = (
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "## 条目说明\n- [投资环境] 彩虹时代:棱彩\n- [投资环境] 经济过热:说明\n"
+            "## 截图标号\n5=经济过热;6=彩虹时代;9=确认\n"
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(require_preferred_portal=True, preferred_portals=("彩虹时代",)))
+        view = parse_messages([{"role": "user", "content": msg}])
+        _, out1 = sm.decide(view)
+        self.assertEqual([a["type"] for a in out1["actions"]], ["click", "wait", "click_text"])
+        self.assertEqual(sm.ctx.pending_portal_pick, "彩虹时代")
+        # 下一帧只补点确认，不重复点卡
+        _, out2 = sm.decide(view)
+        self.assertEqual(len(out2["actions"]), 1)
+        self.assertEqual(out2["actions"][0]["mark"], 9)
+        self.assertTrue(sm.ctx.pending_portal_confirm)
+        # 已点过确认仍停留在本界面时改为等待，避免反复确认
+        _, out3 = sm.decide(view)
+        self.assertEqual(len(out3["actions"]), 1)
+        self.assertEqual(out3["actions"][0]["type"], "wait")
+
+    def test_spotlight_gold_budget_and_spend(self) -> None:
+        msg = (
+            "## 整局已知事实\n"
+            "- 投资环境 光环采购:主角光环刷新只需1金币。\n"
+            "## 当前界面\n程序判断的界面类型:spotlight_choice\n"
+            "节点 1-9,小队生命 90,金币 100,等级 6,上场 5/5\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "## 截图标号\n"
+            "3=后续刷新费用2;4=心灵激励师;5=涡轮增压;14=刷新;17=刷新;21=持有;22=100;"
+            "23~26=光环界面前台1~4;27~32=光环界面后台1~6;33=主角空位\n"
+        )
+        view = parse_messages([{"role": "user", "content": msg}])
+        sm = JadeFarmStateMachine(JadeFarmConfig(spotlight_gold_budget=4, restart_on_spotlight_miss=True))
+        for _ in range(2):
+            _, out = sm.decide(view)
+            self.assertEqual(out["actions"][0]["type"], "click")
+            self.assertFalse(sm.ctx.want_restart)
+        self.assertEqual(sm.ctx.spotlight_gold_spent, 4)
+        _, out_stop = sm.decide(view)
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertIn("预算", sm.ctx.restart_reason)
+        self.assertAlmostEqual(out_stop["actions"][0]["x"], 0.922)
+        self.assertEqual(sm.ctx.spotlight_gold_spent, 4)
+
+    def test_run_logger_summary_observability_and_note_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logger = engine.JadeRunLogger(log_dir=root)
+            cfg = JadeFarmConfig()
+            v_prep = parse_messages([{"role": "user", "content": (
+                "## 整局已知事实\n- 投资环境 经济过热\n"
+                "## 当前界面\n程序判断的界面类型:prepare\n"
+                "节点 1-4,小队生命 80,金币 30,等级 4,上场 4/4\n"
+                "- 前台:1号 那刻夏 2星(1费、前台)\n"
+                "商店(刷新2金币):1号 白露(1金币);2号(空)\n"
+            )}])
+            logger.record_decision(
+                cfg=cfg,
+                view=v_prep,
+                tool_args={"actions": [
+                    {"type": "buy_exp", "times": 1, "reason": "升至 6 级"},
+                    {"type": "refresh", "reason": "刷新找水鸟"},
+                ]},
+                ctx_seq_before=0,
+                ctx_seq_after=0,
+                reset_reason="",
+                phase_after="transition",
+                sp_period=0,
+                soc_acquired=False,
+                jade_done=False,
+            )
+            v_spot = parse_messages([{"role": "user", "content": (
+                "## 当前界面\n程序判断的界面类型:spotlight_choice\n"
+                "节点 1-9,小队生命 60,金币 55,等级 6,上场 5/5\n"
+                "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+                "## 截图标号\n3=后续刷新费用2;4=心灵激励师;5=涡轮增压;14=刷新;17=刷新\n"
+            )}, {"role": "tool", "content": (
+                "## 执行结果\n- 刷新光环卡(1/2，已花 2 金)\n\n"
+                "(相比上一轮已移除:刷新、「确认」按钮现在是灰色的)\n"
+                "- 角色技能:生命值不足时触发\n"
+            )}])
+            logger.record_decision(
+                cfg=cfg,
+                view=v_spot,
+                tool_args={"actions": [{"type": "click", "reason": "刷新光环卡寻找社交达人/社交大师 (1/50，已花 2 金)"}]},
+                ctx_seq_before=0,
+                ctx_seq_after=0,
+                reset_reason="",
+                phase_after="find_water_bird_spotlight",
+                sp_period=0,
+                soc_acquired=False,
+                jade_done=False,
+                spotlight_gold_spent=6,
+            )
+            logger.finalize(end_reason="abandoned:测试", cfg=cfg)
+            run_file = next((root / _dt.date.today().isoformat()).glob("run_*.jsonl"))
+            entries = [json.loads(line) for line in run_file.read_text(encoding="utf-8").splitlines()]
+            self.assertNotIn("err", entries[0])
+            self.assertNotIn("note", entries[0])
+            self.assertNotIn("note", entries[1])  # 卡牌文案与确认灰置 diff 不再当成错误
+            summary = json.loads((root / "summary.jsonl").read_text(encoding="utf-8").strip())
+            self.assertEqual(summary["portal_tier"], "acceptable")
+            self.assertEqual(summary["min_hp"], 60)
+            self.assertEqual(summary["gold_at_spotlight"], 55)
+            self.assertEqual(summary["spotlight_gold_spent"], 6)
+            self.assertEqual(summary["buy_exp_count"], 1)
+            self.assertEqual(summary["refresh_by_node"], {"1-4": 1})
+            self.assertEqual(summary["spotlight_rerolls"], 1)
 
 
 if __name__ == "__main__":

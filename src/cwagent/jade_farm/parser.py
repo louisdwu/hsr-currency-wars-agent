@@ -743,7 +743,10 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
     for line in latest_text.splitlines():
         if line.startswith("(相比上一轮已移除:"):
             removed_line += line
-    if confirm_grey_re.search(latest_text):
+    if removed_line and confirm_grey_re.search(removed_line):
+        # 上一轮的「确认灰色」提示已被移除，说明确认按钮现已激活
+        view.confirm_grey = False
+    elif confirm_grey_re.search(latest_text):
         view.confirm_grey = True
     elif (
         "没再列出" in latest_text

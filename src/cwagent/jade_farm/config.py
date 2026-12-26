@@ -76,6 +76,10 @@ class JadeFarmConfig:
 
     # 过渡与主角光环
     transition_carry: str = "那刻夏"
+    transition_target_level: int = 6  # 过渡期主动买经验达到的目标等级（稳血线并提高 5 费出现率）
+    transition_hunt_start_node: str = "1-7"  # 过渡期付费刷商店找水鸟的最早节点，此前金币留给主角光环
+    spotlight_target_gold: int = 60  # 1 位面进入主角光环时的目标金币，按剩余节点反推过渡期刷新保留金
+    spotlight_gold_budget: int = 0  # 主角光环刷新金币上限（0=不额外限制，由金币与次数共同决定）
     max_spotlight_rerolls_plane1: int = 50  # 1 位面重投入凹社交达人/社交大师（光环采购下自动提升至 >=50）
     restart_on_spotlight_miss: bool = True  # 主角光环缺水鸟或刷光预算未出社交光环时立刻重开
     max_spotlight_deploy_retries: int = 2  # 光环界面发现水鸟在备战席时，返回备战上场的最大次数

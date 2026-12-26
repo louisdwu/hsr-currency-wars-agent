@@ -119,7 +119,10 @@ class MachineContext:
     pending_refresh_ctx: dict[str, bool] | None = None
     pending_strategy_pick: str = ""
     pending_social_pick: bool = False
+    pending_portal_pick: str = ""
+    pending_portal_confirm: bool = False
     spotlight_rerolls_used: int = 0
+    spotlight_gold_spent: int = 0
     spotlight_deploy_retries: int = 0
     restarts_used: int = 0
     want_restart: bool = False
@@ -143,7 +146,10 @@ class MachineContext:
         self.pending_refresh_ctx = None
         self.pending_strategy_pick = ""
         self.pending_social_pick = False
+        self.pending_portal_pick = ""
+        self.pending_portal_confirm = False
         self.spotlight_rerolls_used = 0
+        self.spotlight_gold_spent = 0
         self.spotlight_deploy_retries = 0
         self.restarts_used = restarts
         self.want_restart = False
@@ -463,19 +469,42 @@ class JadeFarmStateMachine:
             if self.cfg.require_preferred_portal:
                 return self._request_restart(view, f"开局环境未出现首选环境 {self.cfg.preferred_portals}")
             return self._request_restart(view, "开局环境未出现经济类环境")
-        # 选中首选环境卡，并一并点「确认」（不能在第二项用 mark，所以确认用 click_text）
+        # 同一界面内重复确认保护：已点过确认则等待，已点过卡则只补点确认，绝不重复点卡
+        if self.ctx.pending_portal_confirm:
+            self.ctx.pending_portal_confirm = False
+            return {"actions": [{"type": "wait", "seconds": 1.0, "reason": "等待投资环境确认生效"}]}
+        if self.ctx.pending_portal_pick == best.title:
+            if view.confirm_grey:
+                return {"actions": [{"type": "wait", "seconds": 1.0, "reason": "等待确认按钮激活"}]}
+            self.ctx.pending_portal_pick = ""
+            self.ctx.pending_portal_confirm = True
+            m_ok = view.mark_of(r"^确认$")
+            if m_ok is not None:
+                return {"actions": [{"type": "click", "mark": m_ok, "reason": f"确认投资环境：{best.title}"}]}
+            return {"actions": [{"type": "click_text", "text": "确认", "reason": f"确认投资环境：{best.title}"}]}
+        self.ctx.pending_portal_pick = ""
+        self.ctx.pending_portal_confirm = False
+        lt = view.last_tool_text or ""
+        already_clicked_card = bool(re.search(rf"点击「{re.escape(best.title)}」", lt))
+        if already_clicked_card and not view.confirm_grey:
+            m_ok = view.mark_of(r"^确认$")
+            if m_ok is not None:
+                return {"actions": [{"type": "click", "mark": m_ok, "reason": f"确认投资环境：{best.title}"}]}
+            return {"actions": [{"type": "click_text", "text": "确认", "reason": f"确认投资环境：{best.title}"}]}
+        # 选中首选环境卡，并一并点「确认」（不能在第二项用 mark，所以确认用 click_text）；等 1.2s 让确认按钮完成激活
+        self.ctx.pending_portal_pick = best.title
         if best.mark is not None:
             return {
                 "actions": [
                     {"type": "click", "mark": best.mark, "reason": f"选择投资环境：{best.title}"},
-                    {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"},
+                    {"type": "wait", "seconds": 1.2, "reason": "等待确认按钮激活"},
                     {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
                 ]
             }
         return {
             "actions": [
                 {"type": "click_text", "text": best.title, "reason": f"选择投资环境：{best.title}"},
-                {"type": "wait", "seconds": 0.65, "reason": "等待确认按钮激活"},
+                {"type": "wait", "seconds": 1.2, "reason": "等待确认按钮激活"},
                 {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
             ]
         }
@@ -592,11 +621,21 @@ class JadeFarmStateMachine:
             )
             has_refresh_left = view.spotlight_refresh_left is None or view.spotlight_refresh_left > 0
             rf_cost = view.spotlight_refresh_cost if view.spotlight_refresh_cost is not None else 1
-            if has_refresh_left and view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
+            budget_left = (
+                self.cfg.spotlight_gold_budget - self.ctx.spotlight_gold_spent
+                if self.cfg.spotlight_gold_budget > 0
+                else None
+            )
+            within_budget = budget_left is None or budget_left >= rf_cost
+            if has_refresh_left and within_budget and view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
                 if view.gold is None or view.gold >= rf_cost:
                     self.ctx.spotlight_rerolls_used += 1
+                    self.ctx.spotlight_gold_spent += rf_cost
                     pick_left = self.ctx.spotlight_rerolls_used % 2 == 1
-                    reason = f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used}/{max_rerolls})"
+                    reason = (
+                        f"刷新光环卡寻找社交达人/社交大师 "
+                        f"({self.ctx.spotlight_rerolls_used}/{max_rerolls}，已花 {self.ctx.spotlight_gold_spent} 金)"
+                    )
                     refresh_marks = [
                         idx for idx, lbl in sorted(view.marks.items()) if lbl.strip() == "刷新"
                     ]
@@ -607,6 +646,8 @@ class JadeFarmStateMachine:
                     return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": reason}]}
             if not has_refresh_left:
                 exhausted_msg = "光环卡刷新次数已耗尽且未刷出社交达人/社交大师"
+            elif not within_budget:
+                exhausted_msg = f"光环刷新金币预算 {self.cfg.spotlight_gold_budget} 已用尽且未刷出社交达人/社交大师"
             elif view.gold is not None and view.gold < rf_cost:
                 exhausted_msg = f"金币不足以刷新光环卡（需 {rf_cost} 金，当前 {view.gold} 金）且未刷出社交达人/社交大师"
             else:
@@ -675,12 +716,21 @@ class JadeFarmStateMachine:
             and view.pop_cap is not None
             and view.pop_cur >= view.pop_cap
         )
-        board_non_core = sum(
-            1 for u in view.board_units()
+        all_units = view.all_units()
+        carry_norm = norm_name(self.cfg.transition_carry)
+        total_non_core = sum(
+            1 for u in all_units
             if not u.fixed
             and not is_jade(u.name)
             and not is_water_bird(u.name)
             and not is_five_cost_role(u.name, u.cost)
+            and norm_name(u.name) not in astro_names
+            and norm_name(u.name) != carry_norm
+        )
+        need_filler_buy = (
+            not board_full
+            and total_non_core < 2
+            and (view.pop_cap is None or len(all_units) < view.pop_cap)
         )
 
         for s in view.shop:
@@ -746,8 +796,8 @@ class JadeFarmStateMachine:
                         not board_full or view.gold is None or view.gold >= 10 or total_equiv % 3 == 2
                     ):
                         score = 850
-                elif not board_full and board_non_core < 2:
-                    # 场上非核心不足 2 个且未满人口时才少量补过渡/保命卡，避免反复买卖亏经济
+                elif need_filler_buy and (total_equiv == 0 or total_equiv % 3 == 2):
+                    # 场上+备战席已有足够人数或已有 >=2 个非核心时不买过渡/保命杂卡，避免刚买即卖亏经济；也不重复买散装 1 星卡
                     if any(n == norm_name(t) for t in TRANSITION_PREFERRED):
                         score = 450
                     elif s.name in SUSTAIN_ROLES:
@@ -1083,6 +1133,14 @@ class JadeFarmStateMachine:
 
         return actions
 
+    def _spotlight_reserve(self, view: GameView, nk: tuple[int, int]) -> int:
+        """按 1-9 主角光环目标金币反推过渡期商店刷新保留金；光环采购费用低，预留减半。"""
+        if view.plane != 1:
+            return 10
+        steps_left = max(0, 9 - nk[1])
+        target = self.cfg.spotlight_target_gold // 2 if "光环采购" in view.portal else self.cfg.spotlight_target_gold
+        return max(0, target - steps_left * 10)
+
     def _prepare_general(self, view: GameView, phase: JadePhase) -> dict[str, Any]:
         """过渡 / 找水鸟 / 等 5 费 / 后半程通用备战决策。"""
         # 超过指定节点还没有采购专员（且未达成 3 星翡翠）→ 按开关自动重开（兜底）
@@ -1161,11 +1219,40 @@ class JadeFarmStateMachine:
 
         # 4) 目标导向主动搜牌
         if self.cfg.enable_active_search:
+            if (
+                phase == JadePhase.TRANSITION
+                and view.plane == 1
+                and nk >= (1, 4)
+                and view.level is not None
+                and view.level < self.cfg.transition_target_level
+                and view.gold is not None
+                and view.gold >= 4 + self.cfg.min_gold_for_roll + 10
+            ):
+                return {
+                    "actions": [
+                        {
+                            "type": "buy_exp",
+                            "times": 1,
+                            "reason": f"[transition] 升至 {self.cfg.transition_target_level} 级稳血线并提高 5 费概率",
+                        }
+                    ]
+                }
             if phase in (JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT) and self._find_water_bird(view) is None:
-                hunt_wb = (view.plane == 1 and nk >= (1, 4)) or view.plane >= 2
-                if hunt_wb:
-                    # 保留光环刷新预算（光环采购下留 6 金，否则留 10 金）
-                    reserve = 6 if "光环采购" in view.portal else 10
+                if phase == JadePhase.TRANSITION:
+                    hunt_wb = (
+                        view.plane >= 2
+                        or (view.plane == 1 and nk >= _node_key(self.cfg.transition_hunt_start_node))
+                    )
+                    level_ok = view.level is None or view.level >= self.cfg.transition_target_level
+                else:
+                    hunt_wb = (view.plane == 1 and nk >= (1, 4)) or view.plane >= 2
+                    level_ok = True
+                if hunt_wb and level_ok:
+                    reserve = (
+                        self._spotlight_reserve(view, nk)
+                        if phase == JadePhase.TRANSITION
+                        else (6 if "光环采购" in view.portal else 10)
+                    )
                     can_roll = view.free_refreshes > 0 or (
                         view.gold is None or view.gold >= max(view.refresh_cost, self.cfg.min_gold_for_roll) + reserve
                     )
@@ -1585,6 +1672,10 @@ class JadeFarmStateMachine:
             self.ctx.reset_run(keep_restarts=True, reason="new_run_environment_choice")
 
         phase = self._update_phase(view)
+
+        if view.screen != "environment_choice":
+            self.ctx.pending_portal_pick = ""
+            self.ctx.pending_portal_confirm = False
 
         # 路由各界面
         if view.screen == "environment_choice":

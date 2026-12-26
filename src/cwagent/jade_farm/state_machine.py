@@ -1554,11 +1554,30 @@ class JadeFarmStateMachine:
         if self.ctx.want_restart and view.screen == "prepare":
             return "act", self._wrap_decision(view, self._request_restart(view, self.ctx.restart_reason or "主动重开"))
 
-        # 回到首页/模式页/难度页时清理上一次重开标志
-        if view.screen in ("home", "mode_select", "difficulty") and self.ctx.want_restart:
+        # 回到首页/模式页/难度页时，或无重开标记重新进入开局投资环境页时，清理上一局残留状态
+        dirty_run_state = (
+            self.ctx.want_restart
+            or bool(self.ctx.last_node)
+            or self.ctx.specialist_acquired
+            or self.ctx.social_acquired
+            or self.ctx.jade_3star_done
+            or self.ctx.phase != JadePhase.REROLL_START
+            or bool(self.ctx.spotlight_rerolls_used)
+            or bool(self.ctx.spotlight_deploy_retries)
+        )
+        if view.screen in ("home", "mode_select", "difficulty") and dirty_run_state:
             self.ctx.reset_run(keep_restarts=True)
-        elif view.screen in ("home", "difficulty") and self.ctx.last_node:
-            self.ctx.last_node = ""
+        elif (
+            view.screen == "environment_choice"
+            and not self.ctx.want_restart
+            and (
+                self.ctx.last_node not in ("", "1-1")
+                or self.ctx.social_acquired
+                or self.ctx.specialist_acquired
+                or self.ctx.jade_3star_done
+            )
+        ):
+            self.ctx.reset_run(keep_restarts=True)
 
         phase = self._update_phase(view)
 

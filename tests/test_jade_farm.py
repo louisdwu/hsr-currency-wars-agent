@@ -2357,6 +2357,86 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(len(v_bare.shop), 5)
         self.assertEqual(v_bare.shop[2].name, "托帕&账账")
 
+    def test_cross_run_state_reset_after_defeat_or_settlement(self) -> None:
+        # 20261226-184203 实机回归：上一局 181011 战败结算退出未经过 quit_dialog/want_restart，
+        # 新局从 difficulty -> environment_choice 开始时曾继承旧局 phase/social_acquired/specialist_acquired 等状态。
+        env_msg = (
+            "## 当前界面\n"
+            "程序判断的界面类型:environment_choice\n"
+            "## 条目说明\n"
+            "- [投资环境] 银·金·彩:品质升级。\n"
+            "- [投资环境] 经济过热:说明。\n"
+            "## 截图标号\n"
+            "1=银·金·彩;2=经济过热;3=确认\n"
+        )
+        diff_msg = (
+            "## 当前界面\n"
+            "程序判断的界面类型:difficulty\n"
+            "## 截图标号\n"
+            "1=开始对局\n"
+        )
+
+        def _dirty_sm() -> JadeFarmStateMachine:
+            sm = JadeFarmStateMachine(
+                JadeFarmConfig(auto_restart=True, require_preferred_portal=False)
+            )
+            sm.ctx.phase = JadePhase.SURVIVE_FOR_5_COST
+            sm.ctx.social_acquired = True
+            sm.ctx.specialist_acquired = True
+            sm.ctx.specialist_period = 5
+            sm.ctx.jade_3star_done = True
+            sm.ctx.last_node = "2-1"
+            sm.ctx.spotlight_rerolls_used = 7
+            sm.ctx.spotlight_deploy_retries = 2
+            sm.ctx.restarts_used = 3
+            sm.ctx.want_restart = False
+            return sm
+
+        def _assert_clean(sm: JadeFarmStateMachine) -> None:
+            self.assertEqual(sm.ctx.phase, JadePhase.REROLL_START)
+            self.assertFalse(sm.ctx.social_acquired)
+            self.assertFalse(sm.ctx.specialist_acquired)
+            self.assertEqual(sm.ctx.specialist_period, 0)
+            self.assertFalse(sm.ctx.jade_3star_done)
+            self.assertEqual(sm.ctx.last_node, "")
+            self.assertEqual(sm.ctx.spotlight_rerolls_used, 0)
+            self.assertEqual(sm.ctx.spotlight_deploy_retries, 0)
+            self.assertEqual(sm.ctx.restarts_used, 3)
+            self.assertFalse(sm.ctx.want_restart)
+
+        # 1) 经 difficulty 进入新局（want_restart=False）：全部单局状态清零且保留 restarts_used
+        sm_diff = _dirty_sm()
+        _, out_diff = sm_diff.decide(parse_messages([{"role": "user", "content": diff_msg}]))
+        _assert_clean(sm_diff)
+        self.assertIn("[jade_farm:reroll_start|difficulty]", out_diff["analysis"])
+        self.assertEqual(out_diff["actions"][0]["type"], "click")
+
+        # 2) 直接跳到 environment_choice（want_restart=False）：同样全部清零
+        sm_env = _dirty_sm()
+        _, out_env = sm_env.decide(parse_messages([{"role": "user", "content": env_msg}]))
+        _assert_clean(sm_env)
+        self.assertIn("[jade_farm:reroll_start|environment_choice]", out_env["analysis"])
+        self.assertEqual(out_env["actions"][0]["type"], "click")
+
+        # 3a) environment_choice 且 want_restart=True（例如禁用奇遇伙伴「绷带猫」已标记重开）：不得清掉 want_restart
+        sm_keep = _dirty_sm()
+        sm_keep.ctx.want_restart = True
+        sm_keep.ctx.restart_reason = "遇到禁用奇遇伙伴：绷带猫"
+        _, out_keep = sm_keep.decide(parse_messages([{"role": "user", "content": env_msg}]))
+        self.assertTrue(sm_keep.ctx.want_restart)
+        self.assertEqual(sm_keep.ctx.restart_reason, "遇到禁用奇遇伙伴：绷带猫")
+        self.assertEqual(out_keep["actions"][0]["type"], "click")
+        self.assertEqual(out_keep["actions"][2]["text"], "确认")
+
+        # 3b) environment_choice 出现禁用奇遇伙伴「绷带猫」触发重开：同样保留 want_restart
+        banned_env_msg = "## 整局已知事实\n- 奇遇伙伴 绷带猫\n" + env_msg
+        sm_banned = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True))
+        _, out_banned = sm_banned.decide(parse_messages([{"role": "user", "content": banned_env_msg}]))
+        self.assertTrue(sm_banned.ctx.want_restart)
+        self.assertIn("绷带猫", sm_banned.ctx.restart_reason)
+        self.assertEqual(out_banned["actions"][0]["type"], "click")
+        self.assertEqual(out_banned["actions"][2]["text"], "确认")
+
 
 if __name__ == "__main__":
     unittest.main()

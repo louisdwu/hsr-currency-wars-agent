@@ -92,7 +92,7 @@ class PlayIn(BaseModel):
     effort: Effort | None = None   # 不填用档案的设置
     difficulty: str | None = None
     max_steps: int = 700
-    rounds: int = Field(1, ge=1, le=50)
+    rounds: int = Field(999, ge=1, le=999)
     guide: str | None = Field(None, max_length=200)   # 按这篇攻略打(id);不填由模型自己查
     record: bool = False   # 每局录像,存在对局目录的 video.mp4
     resume: bool | None = None   # 有未完成的对局时继续它;False 先放弃并结算再开新局;不填用设置里的
@@ -103,7 +103,7 @@ class StartPrefsIn(BaseModel):
     model: str | None = Field(None, max_length=100)
     effort: str | None = Field(None, max_length=40)
     difficulty: str | None = Field(None, max_length=40)
-    rounds: int | None = Field(None, ge=1, le=50)
+    rounds: int | None = Field(None, ge=1, le=999)
     guide: str | None = Field(None, max_length=200)   # 空字符串表示不指定
     record: bool | None = None
     resume: bool | None = None

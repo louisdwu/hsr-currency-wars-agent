@@ -33,18 +33,18 @@ from PIL import Image
 from ..vision.battle import auto_off, has_marker, read_action_value, read_progress, summarize
 from ..vision.ocr import Ocr
 
-POLL = 0.25            # 找横幅的间隔(横幅只停留约 2 秒)
-AV_EVERY = 1.0         # 读行动值的间隔
-PROGRESS_EVERY = 2.0   # 读进度的间隔
-CHECK_EVERY = 8.0      # 整屏识别核对还在不在战斗
-GONE_SECONDS = 2.5     # 行动值条目连续这么久看不到就整屏核对一次
-RECHECK = 1.5          # 看不到行动值条目时,整屏核对之间至少隔这么久
+POLL = 1.0            # 找横幅的间隔(针对 R5 5500U CPU OCR 降频)
+AV_EVERY = 5.0         # 读行动值的间隔
+PROGRESS_EVERY = 6.0   # 读进度的间隔
+CHECK_EVERY = 15.0      # 整屏识别核对还在不在战斗
+GONE_SECONDS = 4.0     # 行动值条目连续这么久看不到就整屏核对一次
+RECHECK = 3.0          # 看不到行动值条目时,整屏核对之间至少隔这么久
 OTHER_SECONDS = 20.0   # 整屏识别一直认不出是什么界面、行动值条目也不在:交回主循环
 MAX_SECONDS = 1800.0   # 一场战斗最长 30 分钟(维护者 2026-11-18 要求,原来 10 分钟)
 BANNER_GAP = 1.5       # 非阵亡横幅(敌方机制提示)的最小间隔
 DEATH_GAP = 3.0        # 阵亡横幅最小间隔(实机同一条停留约 2~2.5 秒,原来 1.5 秒会把一次阵亡算成两次;也防大招闪断后重算)
 DEATH_GONE_FRAMES = 2  # 阵亡横幅连续几帧看不到才算真正消失(防淡出或特效一帧遮挡)
-MISS_GAP = 0.75        # 颜色像、文字不是横幅(红色特效)时,隔这么久再识别
+MISS_GAP = 3.0        # 颜色像、文字不是横幅(红色特效)时,隔这么久再识别
 MAX_EVENTS = 6         # 最多记几条其他横幅(敌方机制提示)
 AV_AFTER_DEATH = 0.6   # 阵亡后隔多久再读行动值
 DEBUG_CROPS = 3        # 每局最多存几张横幅小图(核对检测用,只存横幅那一条)
@@ -56,7 +56,7 @@ BANNER_ROWS = 30       # 1080 高时横幅约 49 行;首领血条掉血的橙色
 BANNER_FILL = 0.35     # 一行里横幅色占比(上下两条满色,中间夹白字的行约 0.45)
 BANNER_WORDS = ("致命攻击", "致命", "倒计时减少")
 PROGRESS_REGION = (0.30, 0.0, 0.32, 0.07)
-AUTO_EVERY = 1.0       # 看自动战斗开没开的间隔
+AUTO_EVERY = 3.0       # 看自动战斗开没开的间隔
 AUTO_TOGGLE = (1764 / 1920, 46 / 1080)   # 右上角自动战斗按钮(M7A currency_wars_ui.AUTO_TOGGLE)
 AUTO_TRIES = 2         # 一场最多点几次(M7A MAX_AUTO_ATTEMPTS)
 AUTO_RETRY = 12.0      # 点了以后至少隔这么久再点(M7A AUTO_RETRY_SECONDS)

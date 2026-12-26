@@ -429,6 +429,9 @@ class JadeFarmStateMachine:
         if need_refresh:
             if view.portal_refresh_left > 0:
                 m_rf = view.mark_of(r"^剩余次数\s*[:：]\s*[1-9]\d*$|^刷新$")
+                if m_rf is None:
+                    # OCR 偶发漏掉冒号后的数字（如 `13=剩余次数：`）；仅在 portal_refresh_left > 0 时兜底
+                    m_rf = view.mark_of(r"^剩余次数\s*[:：]?\s*$")
                 if m_rf is not None:
                     return {
                         "actions": [

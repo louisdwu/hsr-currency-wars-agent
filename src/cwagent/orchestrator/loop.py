@@ -1747,7 +1747,7 @@ class Runner:
     def macros(self, image, boxes: list[TextBox], node: str | None) -> str | None:
         """备战回合开始先做的固定流程(先确保商店收起):新位面先收集节点序列,再开晶矿(M7A 的时机:
         每个备战回合一开始、买东西之前先开)。做了什么就返回说明(这一步不再问模型),什么都没做返回 None。"""
-        if not node or read_panel(boxes) is not None:   # 道具面板开着(聘用书要当场选):先交给模型
+        if not node or read_panel(boxes) is not None or self._jade_farm_wants_abandon():   # 道具面板开着(聘用书要当场选)或 jade_farm 已决定重开:先交给模型
             return None
         plane = node.split("-")[0]
         full = self._crystal_full is not None and self._crystal_full[0] == node   # 等模型腾出备战席,出战前再开
@@ -2447,7 +2447,8 @@ class Runner:
             # 固定流程做完了(或这轮没有固定流程),再把角色商店打开给模型看。
             # 原来是在每轮开头就打开、紧接着固定流程又要求收起来,一开一收来回点,画面一直在闪
             # (维护者 2026-11-16 看到的「一直点商店」);现在只有真的要做固定流程时才收一次。
-            if not self.prepare.shop_now(boxes) and read_panel(boxes) is None:
+            if (not self._jade_farm_wants_abandon()
+                    and not self.prepare.shop_now(boxes) and read_panel(boxes) is None):
                 frame = self._grab()
                 boxes = self.ocr(frame.image)
                 now = self.screen_of(frame.image, boxes)

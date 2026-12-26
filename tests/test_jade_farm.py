@@ -1618,6 +1618,131 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertNotIn(13, v_edge.marks)
         self.assertEqual(v_edge.strategy_refresh_marks, [2, 4])
 
+    def test_environment_choice_digit_dropped_refresh_mark(self) -> None:
+        # 20261226-160548 step 9 回放：顶部提示写「还能刷新 1 次」，但标号 OCR 漏掉数字变成 `13=剩余次数：`
+        msg_dropped = (
+            "## 条目说明(和当前局面相关的官方描述)\n"
+            "- [投资环境] 提前登场:主角光环选择环节提前至1-6和2-4节点。\n"
+            "- [投资环境] 长线利好:花费金币进行30次刷新后，获得20金币。\n"
+            "- [投资环境] 三星佩佩:获得一个穿戴三个随机星徽的佩佩。\n"
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "刷新:还能刷新 1 次,不花金币。\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "## 截图标号\n1=图例;2=投资环境;3=攻略;4=提前登场;5=长线利好;6=三星佩佩;13=剩余次数：;14=确认\n"
+        )
+        view_dropped = parse_messages([{"role": "user", "content": msg_dropped}])
+        self.assertEqual(view_dropped.portal_refresh_left, 1)
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        _, ta = sm.decide(view_dropped)
+        self.assertEqual(ta["actions"][0]["type"], "click")
+        self.assertEqual(ta["actions"][0]["mark"], 13)
+        self.assertFalse(sm.ctx.want_restart)
+
+        # 冒号后的数字为 0 时绝不能匹配为刷新按钮，必须走重开流程
+        msg_zero = msg_dropped.replace("13=剩余次数：", "13=剩余次数：0")
+        view_zero = parse_messages([{"role": "user", "content": msg_zero}])
+        self.assertEqual(view_zero.portal_refresh_left, 0)
+        sm_zero = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        _, ta_zero = sm_zero.decide(view_zero)
+        self.assertTrue(sm_zero.ctx.want_restart)
+        self.assertEqual(ta_zero["actions"][0]["mark"], 4)
+
+    def test_loop_skips_shop_open_and_macros_when_jade_farm_wants_abandon(self) -> None:
+        try:
+            from types import SimpleNamespace
+            from cwagent.orchestrator import loop as loop_mod
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"loop dependencies not installed: {exc}")
+
+        class _ReachedOpening(Exception):
+            pass
+
+        prev = engine._MACHINE
+        try:
+            sm = engine.reset_machine(JadeFarmConfig(fast_start=True, auto_restart=True))
+            sm.ctx.specialist_acquired = True
+            sm.ctx.want_restart = True
+
+            r = object.__new__(loop_mod.Runner)
+            r.brain = SimpleNamespace(
+                endpoint=lambda _role: SimpleNamespace(format="jade_farm", model="cw-jade-farm"),
+                opening=mock.Mock(side_effect=_ReachedOpening()),
+            )
+            r._node = "1-1"
+            r._surveyed = None
+            r._companion_done = False
+            r._crystal_full = None
+            r._crystal_fails = {}
+            r._spotlight_opened = set()
+            r._details = {}
+            r._aha_failed = None
+            r._script_tries = 0
+            r._opens = {}
+            r._prep_settled = None
+            r._handoff = ""
+            r._bounces = 0
+            r._ids = iter(range(1, 10))
+            r._paused = lambda: False
+            r._flush_battle = lambda: None
+            r._key = lambda screen, _sig: screen
+            r.episode = None
+            r.prepare_turns = 5
+            r.ledger = SimpleNamespace(node_kinds={}, stable_len=lambda: 0)
+            r.portraits = None
+            r.equipment_reader = None
+            r.ready_prepare = mock.Mock(return_value=None)
+            r.prepare = SimpleNamespace(
+                shop_now=mock.Mock(return_value=False),
+                set_shop=mock.Mock(return_value=[]),
+                frame=None,
+                shop=False,
+            )
+            r._grab = mock.Mock(return_value=SimpleNamespace(image=None))
+            r.ocr = mock.Mock(return_value=[])
+            r.screen_of = mock.Mock(return_value="prepare")
+            r._on_shop_closed = mock.Mock()
+            r._shop_waits = {}
+            r._await_camera = mock.Mock(return_value=None)
+            r._set_vision = mock.Mock()
+            r._role_tiers = mock.Mock(return_value=({}, {}))
+            r._hints = mock.Mock(return_value=("", {}))
+            r.log = mock.Mock()
+            r.trace = SimpleNamespace(shot=mock.Mock(), write=mock.Mock())
+
+            # macros 在 want_restart=True 时直接返回 None，不调用 ready_prepare
+            self.assertIsNone(r.macros(None, [], "1-1"))
+            r.ready_prepare.assert_not_called()
+
+            # decide 在 want_restart=True 且商店未开时跳过 _grab / set_shop，直接交给模型按 Esc 放弃
+            frame = SimpleNamespace(image=None)
+            with mock.patch.object(loop_mod, "read_panel", return_value=None), \
+                 mock.patch.object(loop_mod, "shop_state", return_value=False), \
+                 mock.patch.object(loop_mod, "prep_banner", return_value=False), \
+                 mock.patch.object(loop_mod, "role_of", return_value="prepare"):
+                with self.assertRaises(_ReachedOpening):
+                    r.decide(1, frame, [], "prepare", {}, set())
+            r._grab.assert_not_called()
+            r.prepare.set_shop.assert_not_called()
+            r.brain.opening.assert_called_once()
+
+            # want_restart=False 时仍照常尝试自动开商店
+            sm.ctx.specialist_acquired = False
+            sm.ctx.want_restart = False
+            r.episode = None
+            r._crystal_fails = {"1-1": loop_mod.CRYSTAL_TRIES}
+            r.brain.opening.reset_mock()
+            with mock.patch.object(loop_mod, "read_panel", return_value=None), \
+                 mock.patch.object(loop_mod, "shop_state", return_value=False), \
+                 mock.patch.object(loop_mod, "prep_banner", return_value=False), \
+                 mock.patch.object(loop_mod, "role_of", return_value="prepare"):
+                with self.assertRaises(_ReachedOpening):
+                    r.decide(2, frame, [], "prepare", {}, set())
+            r._grab.assert_called_once()
+            r.prepare.set_shop.assert_called_once()
+            r.brain.opening.assert_called_once()
+        finally:
+            engine._MACHINE = prev
+
 
 if __name__ == "__main__":
     unittest.main()

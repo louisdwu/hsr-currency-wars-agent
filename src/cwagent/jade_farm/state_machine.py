@@ -530,6 +530,19 @@ class JadeFarmStateMachine:
 
         wb = self._find_water_bird(view)
         if wb is None:
+            if not view.board_units() and not view.bench_units():
+                if self.ctx.spotlight_deploy_retries < self.cfg.max_spotlight_deploy_retries:
+                    self.ctx.spotlight_deploy_retries += 1
+                    return {
+                        "actions": [
+                            {
+                                "type": "click",
+                                "x": SPOTLIGHT_RETURN_PREPARE[0],
+                                "y": SPOTLIGHT_RETURN_PREPARE[1],
+                                "reason": "尚未读到阵容信息，先返回备战读取阵容后再选主角光环",
+                            }
+                        ]
+                    }
             # 没有水鸟时不盲目把社交光环给同谐鸟知更鸟；按配置立刻重开或暂停
             if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
                 return self._return_spotlight_to_restart("主角光环阶段缺少知更鸟•晴歌")

@@ -2205,6 +2205,57 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         _, out_pp = sm_poor_pause.decide(v_poor)
         self.assertEqual(out_pp["actions"][0]["type"], "pause")
 
+    def test_spotlight_choice_resume_empty_lineup_returns_to_prepare_before_restart(self) -> None:
+        # 20261226-174247 step 1 实机回放：直接恢复到 spotlight_choice 时未读到阵容（board/bench 均为空）
+        prompt_empty_lineup = (
+            "## 当前界面\n"
+            "程序判断的界面类型:spotlight_choice\n"
+            "## 最近确认的局面数字(非本界面实时读数)\n"
+            "节点 1-9,小队生命 最后确认 60(1-9 备战;当前未读到),金币 最后确认 94(1-9 备战;当前未读到),等级 5,经验 4/20,上场 5/5\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "\n"
+            "## 截图标号\n"
+            "1=返回备战界面;2=选择一个角色获得主角光环;3=后续刷新费用2;4=心灵激励师;5=涡轮增压;"
+            "14=刷新;17=刷新;20=确认;21=持有;22=94;"
+            "23~26=光环界面前台1~4;27~32=光环界面后台1~6;33=主角空位\n"
+        )
+        view = parse_messages([{"role": "user", "content": prompt_empty_lineup}])
+        self.assertEqual(view.board_units(), [])
+        self.assertEqual(view.bench_units(), [])
+
+        sm = JadeFarmStateMachine(
+            JadeFarmConfig(
+                auto_restart=True,
+                restart_on_spotlight_miss=True,
+                max_spotlight_deploy_retries=2,
+            )
+        )
+        for expected_retries in (1, 2):
+            _, out = sm.decide(view)
+            self.assertEqual(sm.ctx.spotlight_deploy_retries, expected_retries)
+            self.assertFalse(sm.ctx.want_restart)
+            self.assertEqual(out["actions"][0]["type"], "click")
+            self.assertAlmostEqual(out["actions"][0]["x"], 0.922)
+            self.assertAlmostEqual(out["actions"][0]["y"], 0.060)
+            self.assertEqual(out["actions"][0]["reason"], "尚未读到阵容信息，先返回备战读取阵容后再选主角光环")
+
+        # 重试次数耗尽且仍为空阵容 → 回退到重开逻辑
+        _, out_exhausted = sm.decide(view)
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertEqual(out_exhausted["actions"][0]["type"], "click")
+        self.assertAlmostEqual(out_exhausted["actions"][0]["x"], 0.922)
+        self.assertAlmostEqual(out_exhausted["actions"][0]["y"], 0.060)
+
+        # auto_restart=False 且重试耗尽 → 回退到 pause
+        sm_pause = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=False, max_spotlight_deploy_retries=1)
+        )
+        _, out_p1 = sm_pause.decide(view)
+        self.assertEqual(out_p1["actions"][0]["type"], "click")
+        self.assertFalse(sm_pause.ctx.want_restart)
+        _, out_p2 = sm_pause.decide(view)
+        self.assertEqual(out_p2["actions"][0]["type"], "pause")
+
 
 if __name__ == "__main__":
     unittest.main()

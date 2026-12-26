@@ -2724,5 +2724,54 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             self.assertEqual(summary["spotlight_rerolls"], 1)
 
 
+    def test_tea_break_always_picks_right_heal(self) -> None:
+        # 20261226-210029 1-8 实机回放：幕后茶歇左侧「狼的诱惑/聊一聊」，右侧「享用茶歇/摇一摇/回复20小队生命值」
+        main = (
+            "## 当前界面\n程序判断的界面类型:tea_break\n"
+            "## 最近确认的局面数字(非本界面实时读数)\n"
+            "节点 1-8,小队生命 最后确认 26(1-8 备战;当前未读到),金币 最后确认 34(1-8 备战;当前未读到),等级 6,上场 6/6\n"
+            "## 截图标号\n"
+            "1=W1-8;2=返回备战界面;3=26;4=34;5=幕后茶歇;6=1;7=狼的诱惑;8=享用茶歇;"
+            "9=来杯好茶摇一摇~;10=回复20小队生命值;11=聊一聊;12=摇一摇\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, out1 = sm.decide(parse_messages([{"role": "user", "content": main}]))
+        self.assertEqual(out1["actions"][0]["type"], "click")
+        self.assertEqual(out1["actions"][0]["mark"], 8)  # 右侧「享用茶歇」，不选左侧「聊一聊」
+
+        sub = (
+            "## 当前界面\n程序判断的界面类型:tea_break\n"
+            "(0.799,0.598) 享用茶歇\n(0.799,0.660) 来杯好茶摇一摇~\n"
+            "(0.799,0.724) 回复20小队生命值\n(0.798,0.774) 摇一摇\n"
+            "## 截图标号\n5=享用茶歇;6=摇一摇;7=回复20小队生命值;8=返回\n"
+        )
+        _, out2 = sm.decide(parse_messages([
+            {"role": "user", "content": main},
+            {"role": "tool", "content": "## 执行结果\n- 点击「享用茶歇」\n\n" + sub},
+        ]))
+        self.assertEqual(out2["actions"][0]["mark"], 6)  # 子页继续选右侧「摇一摇」
+
+        confirm = (
+            "## 当前界面\n程序判断的界面类型:tea_break\n"
+            "## 截图标号\n5=享用茶歇;6=领取茶歇奖励;7=开启;8=确认\n"
+        )
+        _, out3 = sm.decide(parse_messages([
+            {"role": "user", "content": main},
+            {"role": "tool", "content": "## 执行结果\n- 点击「摇一摇」\n\n" + confirm},
+        ]))
+        self.assertEqual(out3["actions"][0]["mark"], 8)  # 确认
+        _, out4 = sm.decide(parse_messages([
+            {"role": "user", "content": main},
+            {"role": "tool", "content": "## 执行结果\n- 点击「确认」\n\n" + confirm},
+        ]))
+        self.assertEqual(out4["actions"][0]["mark"], 7)  # 领取茶歇奖励
+        _, out5 = sm.decide(parse_messages([
+            {"role": "user", "content": main},
+            {"role": "tool", "content": "## 执行结果\n- 点击「开启」\n\n"
+             "## 当前界面\n程序判断的界面类型:tea_break\n## 截图标号\n2=返回备战界面;5=幕后茶歇\n"},
+        ]))
+        self.assertEqual(out5["actions"][0]["mark"], 2)  # 返回备战继续对局
+
+
 if __name__ == "__main__":
     unittest.main()

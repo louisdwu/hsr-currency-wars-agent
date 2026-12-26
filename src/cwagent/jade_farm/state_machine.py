@@ -75,6 +75,7 @@ KNOWN_SCREENS = frozenset((
     "strategy_choice",
     "encounter_choice",
     "supply",
+    "tea_break",
     "spotlight_choice",
     "spotlight_info",
     "spotlight_replace",
@@ -1551,6 +1552,42 @@ class JadeFarmStateMachine:
             return {"actions": [{"type": "click", "mark": m_sel, "reason": "确认遭遇选择"}]}
         return self._pause("遭遇界面未识别到可选卡片与「选择」按钮，已暂停")
 
+    def _tea_click(self, label: str, reason: str, view: GameView, mark: int | None = None) -> dict[str, Any]:
+        if mark is None:
+            for idx, lbl in sorted(view.marks.items()):
+                if lbl.strip() == label:
+                    mark = idx
+                    break
+        if mark is not None:
+            return {"actions": [{"type": "click", "mark": mark, "reason": reason}]}
+        for m in re.finditer(r"\((\d+\.\d+),(\d+\.\d+)\)\s*([^\n]+)", view.raw_text):
+            if label in m.group(3):
+                return {"actions": [{"type": "click", "x": float(m.group(1)), "y": float(m.group(2)), "reason": reason}]}
+        return {"actions": [{"type": "click_text", "text": label, "reason": reason}]}
+
+    def _handle_tea_break(self, view: GameView) -> dict[str, Any]:
+        """幕后茶歇：jade_farm 一律选右侧回血项，不暂停等人工处理。"""
+        marks = {idx: lbl.strip() for idx, lbl in view.marks.items()}
+        vals = list(marks.values())
+        lt = view.last_tool_text or ""
+        exec_part = lt.split("## 现在的界面")[0].split("## 当前界面")[0]
+        m_click = re.search(r"点击「([^」]+)」", exec_part)
+        last_clicked = m_click.group(1).strip() if m_click else ""
+        if "确认" in vals and not view.confirm_grey and last_clicked != "确认":
+            return self._tea_click("确认", "确认茶歇回血选项", view)
+        if "开启" in vals and "领取茶歇奖励" in view.raw_text and last_clicked != "开启":
+            return self._tea_click("开启", "领取茶歇奖励", view)
+        for label in ("享用茶歇", "摇一摇", "美餐时间"):
+            if label in vals and last_clicked != label:
+                return self._tea_click(label, f"茶歇一律选右侧回血：{label}", view)
+        for idx, lbl in sorted(marks.items()):
+            if lbl != last_clicked and any(k in lbl for k in ("回复", "生命值", "来杯好茶", "回血")):
+                return self._tea_click(lbl, f"茶歇一律选右侧回血：{lbl}", view, mark=idx)
+        for back in ("返回备战界面", "返回"):
+            if back in vals and last_clicked != back:
+                return self._tea_click(back, "茶歇回血已完成，返回备战继续对局", view)
+        return self._pause("幕后茶歇未识别到右侧回血选项，已暂停防止乱点")
+
     def _handle_black_market(self, view: GameView) -> dict[str, Any]:
         # 优先购买「完美投影仪」
         m_proj = view.mark_of(ITEM_PERFECT_PROJECTOR)
@@ -1686,6 +1723,8 @@ class JadeFarmStateMachine:
             res = self._handle_spotlight_choice(view)
         elif view.screen == "supply":
             res = self._handle_supply(view)
+        elif view.screen == "tea_break":
+            res = self._handle_tea_break(view)
         elif view.screen == "encounter_choice":
             res = self._handle_encounter_choice(view)
         elif view.screen == "black_market":

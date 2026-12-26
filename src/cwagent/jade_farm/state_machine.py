@@ -320,13 +320,40 @@ class JadeFarmStateMachine:
         scored = sorted(view.choices, key=self._score_portal, reverse=True)
         best = scored[0]
         best_score = self._score_portal(best)
-        if self.cfg.require_preferred_portal and best_score < 900:
-            return self._request_restart(view, f"开局环境未出现首选环境 {self.cfg.preferred_portals}")
-        if not self.cfg.require_preferred_portal and best_score <= 0:
+        need_refresh = (
+            (self.cfg.require_preferred_portal and best_score < 900)
+            or (not self.cfg.require_preferred_portal and best_score <= 0)
+        )
+        if need_refresh:
+            if view.portal_refresh_left > 0:
+                m_rf = view.mark_of(r"剩余次数|刷新")
+                if m_rf is not None:
+                    return {
+                        "actions": [
+                            {
+                                "type": "click",
+                                "mark": m_rf,
+                                "reason": f"未出现首选环境 {self.cfg.preferred_portals}，先使用免费刷新（剩余 {view.portal_refresh_left} 次）",
+                            }
+                        ]
+                    }
+            if self.cfg.require_preferred_portal:
+                return self._request_restart(view, f"开局环境未出现首选环境 {self.cfg.preferred_portals}")
             return self._request_restart(view, "开局环境未出现经济类环境")
+        # 选中首选环境卡，并一并点「确认」（不能在第二项用 mark，所以确认用 click_text）
         if best.mark is not None:
-            return {"actions": [{"type": "click", "mark": best.mark, "reason": f"选择投资环境：{best.title}"}]}
-        return {"actions": [{"type": "click_text", "text": best.title, "reason": f"选择投资环境：{best.title}"}]}
+            return {
+                "actions": [
+                    {"type": "click", "mark": best.mark, "reason": f"选择投资环境：{best.title}"},
+                    {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
+                ]
+            }
+        return {
+            "actions": [
+                {"type": "click_text", "text": best.title, "reason": f"选择投资环境：{best.title}"},
+                {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
+            ]
+        }
 
     def _handle_strategy_choice(self, view: GameView) -> dict[str, Any]:
         if not view.choices:
@@ -339,8 +366,18 @@ class JadeFarmStateMachine:
             self.ctx.specialist_period = period
             self.ctx.sync = RefreshSyncTracker(specialist_period=period, social_period=2)
         if best.mark is not None:
-            return {"actions": [{"type": "click", "mark": best.mark, "reason": f"选择投资策略：{best.title}"}]}
-        return {"actions": [{"type": "click_text", "text": best.title, "reason": f"选择投资策略：{best.title}"}]}
+            return {
+                "actions": [
+                    {"type": "click", "mark": best.mark, "reason": f"选择投资策略：{best.title}"},
+                    {"type": "click_text", "text": "确认", "reason": "确认投资策略"},
+                ]
+            }
+        return {
+            "actions": [
+                {"type": "click_text", "text": best.title, "reason": f"选择投资策略：{best.title}"},
+                {"type": "click_text", "text": "确认", "reason": "确认投资策略"},
+            ]
+        }
 
     def _handle_spotlight_choice(self, view: GameView) -> dict[str, Any]:
         # 优先在左右光环卡里找社交达人 / 社交大师
@@ -659,6 +696,15 @@ class JadeFarmStateMachine:
                 return {"actions": [{"type": "click", "mark": m_ok, "reason": "确认补给/遭遇选择"}]}
         return self._pause(f"未识别或未适配界面 `{view.screen or 'unknown'}`，遵循安全原则暂停不乱点")
 
+    def _wrap_decision(self, view: GameView, res: dict[str, Any]) -> dict[str, Any]:
+        """补齐 cwagent Decision 必填的 analysis 字段，确保 act 校验通过。"""
+        if "analysis" in res and isinstance(res["analysis"], str) and res["analysis"].strip():
+            return res
+        actions = res.get("actions") or []
+        summary = "；".join(str(a.get("reason") or a.get("type") or "") for a in actions[:3] if isinstance(a, dict))
+        analysis = f"[jade_farm:{self.ctx.phase.value}|{view.screen or 'unknown'}] {summary or '执行下一步操作'}"
+        return {"analysis": analysis, **res}
+
     def decide(self, view: GameView) -> tuple[str, dict[str, Any]]:
         self._sync_facts(view)
 
@@ -666,7 +712,7 @@ class JadeFarmStateMachine:
         if view.screen and view.screen not in KNOWN_SCREENS:
             self.ctx.unknown_streak += 1
             if self.ctx.unknown_streak >= 1:
-                return "act", self._pause(f"遇到未适配界面 `{view.screen}`，暂停保留现场不乱点")
+                return "act", self._wrap_decision(view, self._pause(f"遇到未适配界面 `{view.screen}`，暂停保留现场不乱点"))
         else:
             self.ctx.unknown_streak = 0
 
@@ -674,7 +720,7 @@ class JadeFarmStateMachine:
         if not self.ctx.specialist_acquired or view.plane == 1:
             banned = self._check_banned(view)
             if banned:
-                return "act", self._request_restart(view, banned)
+                return "act", self._wrap_decision(view, self._request_restart(view, banned))
 
         phase = self._update_phase(view)
 
@@ -706,9 +752,9 @@ class JadeFarmStateMachine:
 
         if self.ctx.screen_streak > self.cfg.max_screen_streak:
             self.ctx.screen_streak = 0
-            return "act", self._pause(f"在 `{view.screen}` 连续执行相同动作超过 {self.cfg.max_screen_streak} 次，熔断暂停")
+            return "act", self._wrap_decision(view, self._pause(f"在 `{view.screen}` 连续执行相同动作超过 {self.cfg.max_screen_streak} 次，熔断暂停"))
 
-        return "act", res
+        return "act", self._wrap_decision(view, res)
 
     def status(self, view: GameView | None = None) -> dict[str, Any]:
         out: dict[str, Any] = {

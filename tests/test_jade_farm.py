@@ -123,16 +123,43 @@ class JadeFarmKnowledgeAndSyncTests(unittest.TestCase):
 class JadeFarmStateMachineTests(unittest.TestCase):
     def test_environment_choice_selects_rainbow_or_restarts(self) -> None:
         msg_ok = (
-            "## 现在的界面\n程序判断的界面类型:environment_choice\n"
-            "## 截图标号\n1=经济过热;2=彩虹时代;3=长线利好\n"
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "## 条目说明\n- [投资环境] 经济过热:说明\n- [投资环境] 彩虹时代:棱彩\n- [投资环境] 长线利好:省钱\n"
+            "## 截图标号\n1=图例;2=投资环境;3=攻略;4=经济过热;5=彩虹时代;6=长线利好;7=确认\n"
         )
         sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
         tn, ta = sm.decide(parse_messages([{"role": "user", "content": msg_ok}]))
         self.assertEqual(tn, "act")
-        self.assertEqual(ta["actions"][0]["mark"], 2)
+        self.assertIn("analysis", ta)
+        self.assertTrue(ta["analysis"])
+        self.assertEqual(ta["actions"][0]["mark"], 5)
+        self.assertEqual(ta["actions"][1]["type"], "click_text")
+        self.assertEqual(ta["actions"][1]["text"], "确认")
+
+        # 真实格式：有 1 次免费刷新时先刷新，不直接放弃重开
+        msg_real_refresh = (
+            "## 整局已知事实\n- 难度 A6-4\n- 奇遇伙伴 周天鸽(开局界面,效果见之后读到的那条)\n"
+            "## 条目说明(和当前局面相关的官方描述)\n"
+            "- [投资环境] 提前登场:主角光环选择环节提前至1-6和2-4节点。\n"
+            "- [投资环境] 长线利好:花费金币进行30次刷新后，获得20金币。\n"
+            "- [投资环境] 三星佩佩:获得一个穿戴三个随机星徽的佩佩。\n"
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "刷新:还能刷新 1 次,不花金币。\n"
+            "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+            "## 截图标号\n1=图例;2=投资环境;3=攻略;4=提前登场;5=长线利好;6=三星佩佩;7=新。;8=角色;9=剩余次数：1;10=确认\n"
+        )
+        sm_rf = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        view_rf = parse_messages([{"role": "user", "content": msg_real_refresh}])
+        self.assertEqual(view_rf.companions, ["周天鸽"])
+        self.assertEqual(view_rf.portal_refresh_left, 1)
+        self.assertEqual([c.title for c in view_rf.choices], ["提前登场", "长线利好", "三星佩佩"])
+        _, ta_rf = sm_rf.decide(view_rf)
+        self.assertEqual(ta_rf["actions"][0]["type"], "click")
+        self.assertEqual(ta_rf["actions"][0]["mark"], 9)
+        self.assertFalse(sm_rf.ctx.want_restart)
 
         msg_bad = (
-            "## 现在的界面\n程序判断的界面类型:environment_choice\n"
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
             "## 截图标号\n1=经济过热;2=轮岗;3=长线利好\n"
         )
         sm_restart = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))

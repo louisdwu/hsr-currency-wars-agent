@@ -79,6 +79,8 @@ class GameView:
     pop_cap: int | None = None
     refresh_cost: int = 2
     free_refreshes: int = 0
+    portal_refresh_left: int = 0
+    confirm_grey: bool = False
     front: list[UnitSlot] = field(default_factory=list)
     back: list[UnitSlot] = field(default_factory=list)
     bench: list[UnitSlot] = field(default_factory=list)
@@ -323,7 +325,7 @@ def _parse_known_facts(text: str, view: GameView) -> None:
         s = line.strip().lstrip("-•* ").strip()
         if not s:
             continue
-        m_p = re.match(r"投资环境[:：]\s*([^（(\n,;，；]+)", s)
+        m_p = re.match(r"投资环境(?:\s*[:：]\s*|\s+)([^（(\n,;，；]+)", s)
         if m_p:
             view.portal = m_p.group(1).strip()
             continue
@@ -334,15 +336,17 @@ def _parse_known_facts(text: str, view: GameView) -> None:
                 if item and item not in view.augments:
                     view.augments.append(item)
             continue
-        if s.startswith(("奇遇伙伴:", "奇遇伙伴：")):
-            _, body = re.split(r"[:：]", s, maxsplit=1)
+        m_comp = re.match(r"奇遇伙伴(?:\s*[:：]\s*|\s+)(.+)", s)
+        if m_comp:
+            body = re.sub(r"[（(].*$", "", m_comp.group(1)).strip()
             for item in re.split(r"[、,，;；]", body):
                 item = item.strip()
                 if item and item not in view.companions:
                     view.companions.append(item)
             continue
-        if s.startswith(("怪物词条:", "怪物词条：", "敌人词条:", "敌人词条：")):
-            _, body = re.split(r"[:：]", s, maxsplit=1)
+        m_aff = re.match(r"(?:怪物词条|敌人词条)(?:\s*[:：]\s*|\s+)(.+)", s)
+        if m_aff:
+            body = m_aff.group(1).strip()
             for item in re.split(r"[、,，;；]", body):
                 item = item.strip()
                 if item and item not in view.affixes:
@@ -362,27 +366,65 @@ def _parse_known_facts(text: str, view: GameView) -> None:
                 view.augments.append(s)
 
 
-def _parse_choices(text: str, view: GameView) -> None:
+_CHOICE_SKIP_RE = re.compile(
+    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数)"
+)
+
+
+def _extract_entry_descs(full_text: str, prefix: str) -> list[tuple[str, str]]:
+    """从「条目说明」提取 `- [投资环境] 名称:描述` 之类的官方描述。"""
+    out: list[tuple[str, str]] = []
+    pat = re.compile(rf"^\s*[-•*]\s*\[{re.escape(prefix)}\]\s*([^:：(\n]+)[:：]\s*(.*)$")
+    for line in full_text.splitlines():
+        m = pat.match(line)
+        if m:
+            out.append((m.group(1).strip(), m.group(2).strip()))
+    return out
+
+
+def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
     """从选择类界面解析选项卡片（如环境/策略三选一、光环卡）。"""
-    # 标号形式：1=采购专员•彩;2=...
-    if view.screen in ("strategy_choice", "environment_choice", "encounter_choice", "spotlight_choice"):
-        # 优先解析 "- 1. 名称: 描述" 或 "选项1: 名称"
-        for line in text.splitlines():
-            s = line.strip()
-            m_opt = re.match(r"^(?:[-•*]\s*)?(?:选项\s*)?(\d+)[.、:：)]\s*([^:：(\n]+)(?:[:：]\s*(.*))?$", s)
-            if m_opt:
-                title = m_opt.group(2).strip()
-                desc = (m_opt.group(3) or "").strip()
-                if title in ("返回备战界面", "确认", "确认选择", "刷新"):
-                    continue
-                view.choices.append(ChoiceCard(title=title, desc=desc, raw=s))
-        # 若没有明显选项行，尝试从 marks 中过滤出卡片标题
-        if not view.choices and view.marks:
-            skip_re = re.compile(r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情)")
-            for idx, label in sorted(view.marks.items()):
-                if skip_re.search(label):
-                    continue
-                view.choices.append(ChoiceCard(title=label, mark=idx, raw=label))
+    if view.screen not in ("strategy_choice", "environment_choice", "encounter_choice", "spotlight_choice"):
+        return
+
+    # 1) 优先从「条目说明」匹配（真实 cwagent 提示格式）
+    entry_tag = {
+        "environment_choice": "投资环境",
+        "strategy_choice": "投资策略",
+        "spotlight_choice": "主角光环",
+    }.get(view.screen, "")
+    if entry_tag:
+        entries = _extract_entry_descs(full_text, entry_tag)
+        if entries:
+            for title, desc in entries:
+                mark = None
+                for idx, label in view.marks.items():
+                    if norm_name(label) == norm_name(title):
+                        mark = idx
+                        break
+                view.choices.append(ChoiceCard(title=title, desc=desc, mark=mark, raw=f"{title}: {desc}"))
+            return
+
+    # 2) 解析 "- 1. 名称: 描述" 或 "选项1: 名称"
+    for line in latest_text.splitlines():
+        s = line.strip()
+        m_opt = re.match(r"^(?:[-•*]\s*)?(?:选项\s*)?(\d+)[.、:：)]\s*([^:：(\n]+)(?:[:：]\s*(.*))?$", s)
+        if m_opt:
+            title = m_opt.group(2).strip()
+            desc = (m_opt.group(3) or "").strip()
+            if _CHOICE_SKIP_RE.search(title):
+                continue
+            view.choices.append(ChoiceCard(title=title, desc=desc, raw=s))
+
+    # 3) 兜底：从 marks 中过滤出卡片标题（排除按钮/图例/碎片字）
+    if not view.choices and view.marks:
+        for idx, label in sorted(view.marks.items()):
+            clean = label.strip()
+            if not clean or _CHOICE_SKIP_RE.search(clean):
+                continue
+            if len(clean) <= 2 and re.search(r"[。，、,.!?]$", clean):
+                continue
+            view.choices.append(ChoiceCard(title=clean, mark=idx, raw=clean))
 
 
 def parse_messages(messages: list[dict[str, Any]]) -> GameView:
@@ -405,11 +447,15 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
     view.raw_text = full_text
     _parse_known_facts(full_text, view)
 
-    # 切出最新的 "## 现在的界面" 段，若没有则用全部
+    # 切出最新的 "## 当前界面" 或 "## 现在的界面" 段，若没有则用全部
     latest_text = user_chunks[-1] if user_chunks else ""
-    if "现在的界面" in full_text:
-        idx = full_text.rfind("## 现在的界面")
-        latest_text = full_text[idx:] if idx >= 0 else latest_text
+    cut = -1
+    for header in ("## 当前界面", "## 现在的界面"):
+        pos = full_text.rfind(header)
+        if pos > cut:
+            cut = pos
+    if cut >= 0:
+        latest_text = full_text[cut:]
 
     # 界面类型
     m_scr = re.search(r"程序判断的界面类型\s*[:：]\s*([a-zA-Z0-9_]+)", latest_text)
@@ -417,6 +463,16 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         m_scr = re.search(r"程序判断的界面类型\s*[:：]\s*([a-zA-Z0-9_]+)", full_text)
     if m_scr:
         view.screen = m_scr.group(1).strip()
+
+    # 免费刷新次数（如投资环境「刷新:还能刷新 1 次」或标号「剩余次数：1」）
+    m_pr = re.search(r"还能刷新\s*(\d+)\s*次", latest_text)
+    if m_pr:
+        view.portal_refresh_left = int(m_pr.group(1))
+    else:
+        m_pr2 = re.search(r"剩余次数\s*[:：]\s*(\d+)", latest_text)
+        if m_pr2:
+            view.portal_refresh_left = int(m_pr2.group(1))
+    view.confirm_grey = "「确认」按钮现在是灰色的" in latest_text
 
     # 节点 / 血量 / 金币 / 等级 / 经验 / 上场
     m_node = re.search(r"节点\s*(\d+)\s*-\s*(\d+)", latest_text)
@@ -463,7 +519,7 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         elif s.startswith("道具栏"):
             view.items = _parse_items_line(s)
 
-    # 解析最新截图标号
+    # 解析最新截图标号（同回合后续轮次省略时，从 full_text 最近一次回填）
     if "## 截图标号" in latest_text:
         mark_part = latest_text.split("## 截图标号", 1)[1]
         mark_part = mark_part.split("\n## ", 1)[0]
@@ -473,7 +529,15 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         mark_part = mark_part.split("\n## ", 1)[0]
         view.marks = _parse_marks(mark_part)
 
-    _parse_choices(latest_text, view)
+    # 若标号里有「剩余次数：N」且正文未给出次数，补充读取
+    if view.portal_refresh_left == 0:
+        for label in view.marks.values():
+            m_lbl = re.search(r"剩余次数\s*[:：]\s*(\d+)", label)
+            if m_lbl:
+                view.portal_refresh_left = int(m_lbl.group(1))
+                break
+
+    _parse_choices(latest_text, full_text, view)
 
     # 若主角光环卡在「已选光环」文本里用其它格式出现，做一次补充检测
     for u in view.all_units():

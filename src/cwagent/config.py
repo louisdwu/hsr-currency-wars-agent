@@ -106,7 +106,7 @@ class ModelEndpoint(BaseModel):
     """厂商与模型档案合并后的完整调用参数,LLM 接入层只认这个。"""
 
     name: str
-    format: ApiFormat | Literal["external"]   # external:交给通过 MCP 连上来的 agent(11.9)
+    format: ApiFormat | Literal["external", "rulebot"]   # external:MCP agent; rulebot:内置纯规则引擎
     base_url: str = ""
     api_key: str = ""
     opencode_go: bool | None = None

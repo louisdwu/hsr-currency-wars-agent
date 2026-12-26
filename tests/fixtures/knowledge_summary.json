@@ -1,0 +1,5217 @@
+{
+  "db_path": "data/knowledge.sqlite",
+  "tables": {
+    "equipment": {
+      "ddl": "CREATE TABLE equipment (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 117,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "ability_name",
+        "category",
+        "desc",
+        "icon",
+        "id",
+        "intrinsic_role",
+        "listed",
+        "name",
+        "priority",
+        "properties",
+        "recipes",
+        "used_in"
+      ],
+      "samples": [
+        {
+          "id": "350701",
+          "name": "财富宝钻",
+          "sort": 4000.0,
+          "search": "财富宝钻 宝钻 拥有宝钻可以使团队规模上限+1，无论是否被角色穿戴。装备者每3个备战阶段提供1金币。",
+          "summary": {
+            "category": "宝钻",
+            "recipes": [
+              "红钻+红钻",
+              "红钻+蓝钻",
+              "蓝钻+蓝钻"
+            ]
+          },
+          "data": {
+            "id": "350701",
+            "name": "财富宝钻",
+            "category": "宝钻",
+            "desc": "拥有宝钻可以使团队规模上限+1，无论是否被角色穿戴。装备者每3个备战阶段提供1金币。",
+            "ability_name": "",
+            "priority": 4,
+            "properties": [],
+            "recipes": [
+              {
+                "a_id": "350601",
+                "a_name": "红钻",
+                "b_id": "350601",
+                "b_name": "红钻"
+              },
+              {
+                "a_id": "350601",
+                "a_name": "红钻",
+                "b_id": "350602",
+                "b_name": "蓝钻"
+              },
+              {
+                "a_id": "350602",
+                "a_name": "蓝钻",
+                "b_id": "350602",
+                "b_name": "蓝钻"
+              }
+            ],
+            "used_in": [],
+            "listed": true,
+            "intrinsic_role": "",
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/d74cce854b5ee960cddf9a27f357dc15.png"
+          }
+        },
+        {
+          "id": "350601",
+          "name": "红钻",
+          "sort": 6001.0,
+          "search": "红钻 钻石 用于合成阵营星徽。",
+          "summary": {
+            "category": "钻石",
+            "recipes": []
+          },
+          "data": {
+            "id": "350601",
+            "name": "红钻",
+            "category": "钻石",
+            "desc": "用于合成阵营星徽。",
+            "ability_name": "",
+            "priority": 6,
+            "properties": [],
+            "recipes": [],
+            "used_in": [
+              {
+                "id": "350701",
+                "name": "财富宝钻",
+                "with_id": "350601",
+                "with_name": "红钻"
+              },
+              {
+                "id": "350701",
+                "name": "财富宝钻",
+                "with_id": "350602",
+                "with_name": "蓝钻"
+              },
+              {
+                "id": "355100102",
+                "name": "仙舟舰队星徽",
+                "with_id": "350202",
+                "with_name": "折叠小刀"
+              },
+              {
+                "id": "355100202",
+                "name": "奇兽花园星徽",
+                "with_id": "350201",
+                "with_name": "轮滑鞋"
+              },
+              {
+                "id": "355100302",
+                "name": "幻月游戏星徽",
+                "with_id": "350203",
+                "with_name": "和平手枪"
+              },
+              {
+                "id": "355100402",
+                "name": "星间旅人星徽",
+                "with_id": "350207",
+                "with_name": "以太钻头"
+              },
+              {
+                "id": "355100502",
+                "name": "开拓银轨星徽",
+                "with_id": "350208",
+                "with_name": "光能电池"
+              },
+              {
+                "id": "355100802",
+                "name": "星核猎手星徽",
+                "with_id": "350206",
+                "with_name": "量产型装甲"
+              },
+              {
+                "id": "355100902",
+                "name": "小小巨人星徽",
+                "with_id": "350204",
+                "with_name": "幸运星"
+              },
+              {
+                "id": "355101002",
+                "name": "梦境交织星徽",
+                "with_id": "350205",
+                "with_name": "生命之花"
+              },
+              {
+                "id": "355200702",
+                "name": "欢愉星徽",
+                "with_id": "352101",
+                "with_name": "垃圾袋"
+              }
+            ],
+            "listed": false,
+            "intrinsic_role": "",
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/b6962f45f49c6b3098ad0ed3c14d0f2c.png"
+          }
+        },
+        {
+          "id": "350602",
+          "name": "蓝钻",
+          "sort": 6002.0,
+          "search": "蓝钻 钻石 用于合成流派星徽。",
+          "summary": {
+            "category": "钻石",
+            "recipes": []
+          },
+          "data": {
+            "id": "350602",
+            "name": "蓝钻",
+            "category": "钻石",
+            "desc": "用于合成流派星徽。",
+            "ability_name": "",
+            "priority": 6,
+            "properties": [],
+            "recipes": [],
+            "used_in": [
+              {
+                "id": "350701",
+                "name": "财富宝钻",
+                "with_id": "350601",
+                "with_name": "红钻"
+              },
+              {
+                "id": "350701",
+                "name": "财富宝钻",
+                "with_id": "350602",
+                "with_name": "蓝钻"
+              },
+              {
+                "id": "355200102",
+                "name": "追击星徽",
+                "with_id": "350201",
+                "with_name": "轮滑鞋"
+              },
+              {
+                "id": "355200202",
+                "name": "持续伤害星徽",
+                "with_id": "350206",
+                "with_name": "量产型装甲"
+              },
+              {
+                "id": "355200302",
+                "name": "群攻星徽",
+                "with_id": "350204",
+                "with_name": "幸运星"
+              },
+              {
+                "id": "355200402",
+                "name": "连击星徽",
+                "with_id": "350202",
+                "with_name": "折叠小刀"
+              },
+              {
+                "id": "355200502",
+                "name": "击破星徽",
+                "with_id": "350207",
+                "with_name": "以太钻头"
+              },
+              {
+                "id": "355200602",
+                "name": "召唤星徽",
+                "with_id": "350205",
+                "with_name": "生命之花"
+              },
+              {
+                "id": "355200702",
+                "name": "欢愉星徽",
+                "with_id": "352101",
+                "with_name": "垃圾袋"
+              },
+              {
+                "id": "355200802",
+                "name": "反击星徽",
+                "with_id": "350203",
+                "with_name": "和平手枪"
+              },
+              {
+                "id": "355200902",
+                "name": "能量星徽",
+                "with_id": "350208",
+                "with_name": "光能电池"
+              }
+            ],
+            "listed": false,
+            "intrinsic_role": "",
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/9ff166fb9c71fc84fd51ae1bf38339b3.png"
+          }
+        }
+      ]
+    },
+    "recipes": {
+      "ddl": "CREATE TABLE recipes (product_id TEXT NOT NULL, a_id TEXT NOT NULL, b_id TEXT NOT NULL, craft_id TEXT)",
+      "count": 57,
+      "columns": [
+        "product_id",
+        "a_id",
+        "b_id",
+        "craft_id"
+      ],
+      "data_json_keys": [],
+      "samples": [
+        {
+          "product_id": "350701",
+          "a_id": "350601",
+          "b_id": "350601",
+          "craft_id": "37"
+        },
+        {
+          "product_id": "350701",
+          "a_id": "350601",
+          "b_id": "350602",
+          "craft_id": "38"
+        },
+        {
+          "product_id": "350701",
+          "a_id": "350602",
+          "b_id": "350602",
+          "craft_id": "39"
+        }
+      ]
+    },
+    "traits": {
+      "ddl": "CREATE TABLE traits (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 34,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "desc",
+        "icon",
+        "id",
+        "layers",
+        "members",
+        "name",
+        "remarks",
+        "type",
+        "unused"
+      ],
+      "samples": [
+        {
+          "id": "100102",
+          "name": "仙舟舰队",
+          "sort": 0.0,
+          "search": "仙舟舰队 阵营 桂乃芬 灵砂 云璃 椒丘 飞霄 寒鸦 雪衣",
+          "summary": {
+            "type": "阵营",
+            "members": 7,
+            "thresholds": [
+              2,
+              4,
+              6,
+              9
+            ],
+            "unused": false
+          },
+          "data": {
+            "id": "100102",
+            "name": "仙舟舰队",
+            "type": "阵营",
+            "desc": "【仙舟舰队】召唤【星槎】攻击敌方全体。战斗开始前，【仙舟舰队】队员的部分简易装备临时变为随机进阶装备！\n我方队员携带更多装备时，可提升【舰队等级】强化【星槎】和【仙舟舰队】队员，每件装备还会使【星槎】速度提高20，【仙舟舰队】队员伤害增幅提高4%。",
+            "members": [
+              {
+                "id": "121002",
+                "name": "桂乃芬",
+                "cost": 1
+              },
+              {
+                "id": "122202",
+                "name": "灵砂",
+                "cost": 1
+              },
+              {
+                "id": "122102",
+                "name": "云璃",
+                "cost": 2
+              },
+              {
+                "id": "121802",
+                "name": "椒丘",
+                "cost": 3
+              },
+              {
+                "id": "122002",
+                "name": "飞霄",
+                "cost": 3
+              },
+              {
+                "id": "121502",
+                "name": "寒鸦",
+                "cost": 4
+              },
+              {
+                "id": "121402",
+                "name": "雪衣",
+                "cost": 5
+              }
+            ],
+            "layers": [
+              {
+                "count": 2,
+                "quality": 0,
+                "desc": "变化1件简易装备。"
+              },
+              {
+                "count": 4,
+                "quality": 1,
+                "desc": "变化3件简易装备为推荐装备。【星槎】基于【仙舟舰队】队员累计总伤害造成真实伤害。"
+              },
+              {
+                "count": 6,
+                "quality": 2,
+                "desc": "变化所有简易装备。"
+              },
+              {
+                "count": 9,
+                "quality": 3,
+                "desc": "所有简易装备都会变为特权装备！"
+              }
+            ],
+            "remarks": [
+              "进阶装备/特权装备算作2/4件简易装备，【仙舟舰队】变化的进阶装备/特权装备算作3/6件简易装备。\n小队累计穿戴0/12/24/36/66件简易装备时，激活【孤舟】/【十旌】/【百舸】/【千帆】/【万舰齐征】舰队加成。",
+              "【星槎】：羁绊2/4/6/9档时分别以200/200/200/400速度行动，对敌方全体造成300%/500%/800%/1500%基础伤害的火属性伤害，额外造成【仙舟舰队】队员累计总伤害0%/60%/100%/150%的真实伤害，由敌方全体分摊，攻击后清空累计值。",
+              "【孤舟】：1倍羁绊伤害增幅，1倍【星槎】基础伤害。",
+              "【十旌】：1.5倍羁绊伤害增幅，1.5倍【星槎】基础伤害。",
+              "【百舸】：2倍羁绊伤害增幅，2倍【星槎】基础伤害。",
+              "【千帆】：3倍羁绊伤害增幅，3倍【星槎】基础伤害。",
+              "【万舰齐征】：4倍羁绊伤害增幅，4倍【星槎】基础伤害。"
+            ],
+            "unused": false,
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/8e33e8688f74275077af0a224a43c3ce.png"
+          }
+        },
+        {
+          "id": "100202",
+          "name": "奇兽花园",
+          "sort": 1.0,
+          "search": "奇兽花园 阵营 那刻夏 长夜月 万敌 海瑟音 赛飞儿 风堇 阿格莱雅",
+          "summary": {
+            "type": "阵营",
+            "members": 7,
+            "thresholds": [
+              3,
+              5,
+              7,
+              10
+            ],
+            "unused": false
+          },
+          "data": {
+            "id": "100202",
+            "name": "奇兽花园",
+            "type": "阵营",
+            "desc": "每节点获得1点【奇美能量】，用于招聘奇美拉入住【奇兽花园】，角色专属奇美拉还可以二合一升星！【奇兽花园】角色获得前/后台强度。",
+            "members": [
+              {
+                "id": "140502",
+                "name": "那刻夏",
+                "cost": 1
+              },
+              {
+                "id": "141302",
+                "name": "长夜月",
+                "cost": 1
+              },
+              {
+                "id": "140402",
+                "name": "万敌",
+                "cost": 2
+              },
+              {
+                "id": "141002",
+                "name": "海瑟音",
+                "cost": 2
+              },
+              {
+                "id": "140602",
+                "name": "赛飞儿",
+                "cost": 3
+              },
+              {
+                "id": "140902",
+                "name": "风堇",
+                "cost": 4
+              },
+              {
+                "id": "140202",
+                "name": "阿格莱雅",
+                "cost": 5
+              }
+            ],
+            "layers": [
+              {
+                "count": 3,
+                "quality": 0,
+                "desc": "30%前/后台强度。每4点【奇美能量】可招聘奇美拉。"
+              },
+              {
+                "count": 5,
+                "quality": 1,
+                "desc": "60%前/后台强度。每3点【奇美能量】可招聘更多种奇美拉，并可刷新1次。"
+              },
+              {
+                "count": 7,
+                "quality": 2,
+                "desc": "120%前/后台强度。每2点【奇美能量】可招聘奇美拉。每个奇美拉星级额外提高150%倍率和40速度。"
+              },
+              {
+                "count": 10,
+                "quality": 3,
+                "desc": "300%前/后台强度。奇美拉全体集结！"
+              }
+            ],
+            "remarks": [
+              "【奇美拉小队】：奇美拉们行动时攻击敌人，造成的伤害和速度随奇美拉总星级提高。",
+              "首次激活3/5/7/10羁绊时，可免费招聘一次！进入新节点时，若有足够【奇美能量】，则消耗能量以招聘奇美拉。",
+              "【角色专属奇美拉】：努努斯（那刻夏）、胶糖卷（长夜月）、咕噜鱼儿（海瑟音）、蜜果羹（万敌）、猫咪神偷（赛飞儿）、车厘比斯（风堇）、燕麦粥（阿格莱雅），括号里是连携的角色；卡下有「详情」，里面写着连携效果。金币等其余奇美拉不是角色专属。"
+            ],
+            "unused": false,
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/55ced9b489792a141d4288903315d1e7.png"
+          }
+        },
+        {
+          "id": "100302",
+          "name": "幻月游戏",
+          "sort": 2.0,
+          "search": "幻月游戏 阵营 火花 真珠 星期日 绯英 银狼lv.999 千冶•刃 不死途",
+          "summary": {
+            "type": "阵营",
+            "members": 7,
+            "thresholds": [
+              3,
+              5,
+              7,
+              10
+            ],
+            "unused": false
+          },
+          "data": {
+            "id": "100302",
+            "name": "幻月游戏",
+            "type": "阵营",
+            "desc": "每局游戏开始时，【幻月游戏】将展示不同的游戏规则：【愿力】、【经验】或【唱名】，各档效果随本局规则不同。",
+            "members": [
+              {
+                "id": "150102",
+                "name": "火花",
+                "cost": 1
+              },
+              {
+                "id": "150302",
+                "name": "真珠",
+                "cost": 1
+              },
+              {
+                "id": "131302",
+                "name": "星期日",
+                "cost": 2
+              },
+              {
+                "id": "150502",
+                "name": "绯英",
+                "cost": 2
+              },
+              {
+                "id": "150602",
+                "name": "银狼LV.999",
+                "cost": 3
+              },
+              {
+                "id": "150702",
+                "name": "千冶•刃",
+                "cost": 4
+              },
+              {
+                "id": "150402",
+                "name": "不死途",
+                "cost": 5
+              }
+            ],
+            "layers": [
+              {
+                "count": 3,
+                "quality": 0,
+                "desc": "【愿力】：20%前/后台强度，3点【愿力】。【经验】：10%前/后台强度，每个商店等级额外提高2%前/后台强度，获得1经验。【唱名】：最强的角色进行【唱名】，前/后台强度提高30%。"
+              },
+              {
+                "count": 5,
+                "quality": 1,
+                "desc": "【愿力】：40%前/后台强度，10点【愿力】。【经验】：20%前/后台强度，每个商店等级额外提高4%前/后台强度，获得2经验。【唱名】：立刻获得1个【幻造·主角光环】。"
+              },
+              {
+                "count": 7,
+                "quality": 2,
+                "desc": "【愿力】：100%前/后台强度，20点【愿力】。【经验】：60%前/后台强度，每个商店等级额外提高8%前/后台强度，获得4经验。【唱名】：持有主角光环的角色都进行【唱名】，前/后台强度提高100%，速度增幅提高50%。"
+              },
+              {
+                "count": 10,
+                "quality": 3,
+                "desc": "【愿力】：300%前/后台强度，60点【愿力】。【经验】：200%前/后台强度，每个商店等级额外提高16%前/后台强度；【经验】超出了商店的法则，升至11级，并获得一大笔金币。【唱名】：战斗开始时，所有队员成为【100行动值星神】，获得大幅增强。"
+              }
+            ],
+            "remarks": [
+              "【愿力】规则：每个战斗阶段后积蓄【愿力】，完胜后获得2倍；积蓄足够的【愿力】可以获得晶矿奖励。【幻月游戏】队员的前/后台强度提高。",
+              "【经验】规则：进入新节点时获得经验。【幻月游戏】队员的前/后台强度提高，每个商店等级额外提高前/后台强度。",
+              "【唱名】规则：你的角色进行【唱名】并获得属性加成。"
+            ],
+            "unused": false,
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/020319b765d0c0e325cf9a2d77203a84.png"
+          }
+        }
+      ]
+    },
+    "trait_layers": {
+      "ddl": "CREATE TABLE trait_layers (trait_id TEXT NOT NULL, count INTEGER NOT NULL, quality INTEGER NOT NULL, desc TEXT NOT NULL, PRIMARY KEY (trait_id, count))",
+      "count": 100,
+      "columns": [
+        "trait_id",
+        "count",
+        "quality",
+        "desc"
+      ],
+      "data_json_keys": [],
+      "samples": [
+        {
+          "trait_id": "100102",
+          "count": 2,
+          "quality": 0,
+          "desc": "变化1件简易装备。"
+        },
+        {
+          "trait_id": "100102",
+          "count": 4,
+          "quality": 1,
+          "desc": "变化3件简易装备为推荐装备。【星槎】基于【仙舟舰队】队员累计总伤害造成真实伤害。"
+        },
+        {
+          "trait_id": "100102",
+          "count": 6,
+          "quality": 2,
+          "desc": "变化所有简易装备。"
+        }
+      ]
+    },
+    "affixes": {
+      "ddl": "CREATE TABLE affixes (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 52,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "desc",
+        "id",
+        "last_seen",
+        "name",
+        "origin",
+        "seen_count",
+        "source"
+      ],
+      "samples": [
+        {
+          "id": "1",
+          "name": "侵蚀·随从强化",
+          "sort": 0.0,
+          "search": "侵蚀·随从强化 普通和精英敌人有概率被贪饕侵蚀。普通和精英敌人获得强化,速度提高 60%,生命上限提高 30%。",
+          "summary": {
+            "desc": "普通和精英敌人有概率被贪饕侵蚀。普通和精英敌人获得强化,速度提高 60%,生命上限提高 30%。",
+            "origin": "公共"
+          },
+          "data": {
+            "id": "1",
+            "name": "侵蚀·随从强化",
+            "desc": "普通和精英敌人有概率被贪饕侵蚀。普通和精英敌人获得强化,速度提高 60%,生命上限提高 30%。",
+            "origin": "公共",
+            "source": "游戏内词条第 1 位面(2026-11-16 实机)",
+            "seen_count": 0,
+            "last_seen": ""
+          }
+        },
+        {
+          "id": "2",
+          "name": "霸凌弱者",
+          "sort": 1.0,
+          "search": "霸凌弱者 敌人对 1 星的我方队员造成的伤害提高 20%。",
+          "summary": {
+            "desc": "敌人对 1 星的我方队员造成的伤害提高 20%。",
+            "origin": "公共"
+          },
+          "data": {
+            "id": "2",
+            "name": "霸凌弱者",
+            "desc": "敌人对 1 星的我方队员造成的伤害提高 20%。",
+            "origin": "公共",
+            "source": "游戏内词条第 1 位面(2026-11-16 实机)",
+            "seen_count": 0,
+            "last_seen": ""
+          }
+        },
+        {
+          "id": "3",
+          "name": "正当防卫",
+          "sort": 2.0,
+          "search": "正当防卫 敌人受到我方前台攻击时,对施放攻击的我方目标造成等同于 100% 攻击力的伤害,该伤害无法消灭我方目标。",
+          "summary": {
+            "desc": "敌人受到我方前台攻击时,对施放攻击的我方目标造成等同于 100% 攻击力的伤害,该伤害无法消灭我方目标。",
+            "origin": "公共"
+          },
+          "data": {
+            "id": "3",
+            "name": "正当防卫",
+            "desc": "敌人受到我方前台攻击时,对施放攻击的我方目标造成等同于 100% 攻击力的伤害,该伤害无法消灭我方目标。",
+            "origin": "公共",
+            "source": "游戏内词条第 1 位面(2026-11-16 实机)",
+            "seen_count": 0,
+            "last_seen": ""
+          }
+        }
+      ]
+    },
+    "augments": {
+      "ddl": "CREATE TABLE augments (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 298,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "desc",
+        "effects",
+        "flow",
+        "icon",
+        "id",
+        "name",
+        "quality",
+        "quality_name"
+      ],
+      "samples": [
+        {
+          "id": "100101",
+          "name": "特战资金",
+          "sort": 10000.0,
+          "search": "特战资金 进入首领节点时，获得7枚金币。",
+          "summary": {
+            "quality": "银色",
+            "desc": "进入首领节点时，获得7枚金币。",
+            "effects": [
+              "经济"
+            ],
+            "flow": false
+          },
+          "data": {
+            "id": "100101",
+            "name": "特战资金",
+            "desc": "进入首领节点时，获得7枚金币。",
+            "quality": 1,
+            "quality_name": "银色",
+            "effects": [
+              "经济"
+            ],
+            "flow": false,
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/ec4e01d61e84721e301c2a417f4b83e1.png"
+          }
+        },
+        {
+          "id": "100102",
+          "name": "特战资金+",
+          "sort": 10001.0,
+          "search": "特战资金+ 进入首领节点时，获得11枚金币。",
+          "summary": {
+            "quality": "银色",
+            "desc": "进入首领节点时，获得11枚金币。",
+            "effects": [
+              "经济"
+            ],
+            "flow": false
+          },
+          "data": {
+            "id": "100102",
+            "name": "特战资金+",
+            "desc": "进入首领节点时，获得11枚金币。",
+            "quality": 1,
+            "quality_name": "银色",
+            "effects": [
+              "经济"
+            ],
+            "flow": false,
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/ec4e01d61e84721e301c2a417f4b83e1.png"
+          }
+        },
+        {
+          "id": "100201",
+          "name": "经验到账",
+          "sort": 10002.0,
+          "search": "经验到账 获得10经验值。",
+          "summary": {
+            "quality": "银色",
+            "desc": "获得10经验值。",
+            "effects": [
+              "经验"
+            ],
+            "flow": false
+          },
+          "data": {
+            "id": "100201",
+            "name": "经验到账",
+            "desc": "获得10经验值。",
+            "quality": 1,
+            "quality_name": "银色",
+            "effects": [
+              "经验"
+            ],
+            "flow": false,
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/f14d03c6f482cc9ac9fae4e2c1fda162.png"
+          }
+        }
+      ]
+    },
+    "spotlights": {
+      "ddl": "CREATE TABLE spotlights (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 82,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "desc",
+        "effects",
+        "flow",
+        "icon",
+        "id",
+        "name",
+        "suitable_roles",
+        "tags"
+      ],
+      "samples": [
+        {
+          "id": "100000",
+          "name": "蚁群效应",
+          "sort": 0.0,
+          "search": "蚁群效应 场上每有1个1费角色，该角色的前/后台强度提高45%，3星1费提供2份加成。 1费 输出",
+          "summary": {
+            "tags": [
+              "1费",
+              "输出"
+            ],
+            "desc": "场上每有1个1费角色，该角色的前/后台强度提高45%，3星1费提供2份加成。"
+          },
+          "data": {
+            "id": "100000",
+            "name": "蚁群效应",
+            "desc": "场上每有1个1费角色，该角色的前/后台强度提高45%，3星1费提供2份加成。",
+            "tags": [
+              "1费",
+              "输出"
+            ],
+            "effects": [
+              "升星"
+            ],
+            "flow": false,
+            "suitable_roles": [
+              {
+                "id": "140502",
+                "name": "那刻夏"
+              },
+              {
+                "id": "121002",
+                "name": "桂乃芬"
+              },
+              {
+                "id": "131502",
+                "name": "波提欧"
+              },
+              {
+                "id": "100402",
+                "name": "瓦尔特"
+              },
+              {
+                "id": "122402",
+                "name": "三月七"
+              },
+              {
+                "id": "111202",
+                "name": "托帕&账账"
+              }
+            ],
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/249eba296208cb91aebf7da3a4789cbe.png"
+          }
+        },
+        {
+          "id": "100001",
+          "name": "一瞬提拔",
+          "sort": 1.0,
+          "search": "一瞬提拔 该角色若是1费角色，在进入战斗前临时提升1星，最高可升至4星。 1费 升星",
+          "summary": {
+            "tags": [
+              "1费",
+              "升星"
+            ],
+            "desc": "该角色若是1费角色，在进入战斗前临时提升1星，最高可升至4星。"
+          },
+          "data": {
+            "id": "100001",
+            "name": "一瞬提拔",
+            "desc": "该角色若是1费角色，在进入战斗前临时提升1星，最高可升至4星。",
+            "tags": [
+              "1费",
+              "升星"
+            ],
+            "effects": [
+              "升星"
+            ],
+            "flow": false,
+            "suitable_roles": [
+              {
+                "id": "140502",
+                "name": "那刻夏"
+              },
+              {
+                "id": "121002",
+                "name": "桂乃芬"
+              },
+              {
+                "id": "131502",
+                "name": "波提欧"
+              },
+              {
+                "id": "100402",
+                "name": "瓦尔特"
+              },
+              {
+                "id": "122402",
+                "name": "三月七"
+              },
+              {
+                "id": "111202",
+                "name": "托帕&账账"
+              }
+            ],
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/d8bc12841b560a4acf7676cc2d5d7f04.png"
+          }
+        },
+        {
+          "id": "100002",
+          "name": "双数跃迁",
+          "sort": 2.0,
+          "search": "双数跃迁 该角色若是2费角色，在进入战斗前临时升至3星。该角色通过合成升至3星时，重选主角光环。 2费 升星",
+          "summary": {
+            "tags": [
+              "2费",
+              "升星"
+            ],
+            "desc": "该角色若是2费角色，在进入战斗前临时升至3星。该角色通过合成升至3星时，重选主角光环。"
+          },
+          "data": {
+            "id": "100002",
+            "name": "双数跃迁",
+            "desc": "该角色若是2费角色，在进入战斗前临时升至3星。该角色通过合成升至3星时，重选主角光环。",
+            "tags": [
+              "2费",
+              "升星"
+            ],
+            "effects": [
+              "升星",
+              "主角光环"
+            ],
+            "flow": false,
+            "suitable_roles": [
+              {
+                "id": "141002",
+                "name": "海瑟音"
+              },
+              {
+                "id": "150502",
+                "name": "绯英"
+              },
+              {
+                "id": "131002",
+                "name": "流萤"
+              },
+              {
+                "id": "140102",
+                "name": "大黑塔"
+              },
+              {
+                "id": "122102",
+                "name": "云璃"
+              },
+              {
+                "id": "140402",
+                "name": "万敌"
+              }
+            ],
+            "icon": "https://act-webstatic.mihoyo.com/darkmatter/hkrpg/prod_gf_cn/item_icon_ubd4re/2208fbd0a4f1dd9d941fa342d032f8b3.png"
+          }
+        }
+      ]
+    },
+    "companions": {
+      "ddl": "CREATE TABLE companions (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 11,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "desc",
+        "effects",
+        "flow",
+        "flow_effects",
+        "id",
+        "name",
+        "origin",
+        "screens",
+        "seen_count",
+        "source",
+        "type",
+        "verified"
+      ],
+      "samples": [
+        {
+          "id": "1",
+          "name": "三月兔",
+          "sort": 0.0,
+          "search": "三月兔  你会在幕后茶歇遇到三月兔。第一位面的最后的奖励节点将替换为幕后茶歇。 奖励节点变为「幕后茶歇」 第一位面最后一个奖励节点替换为「幕后茶歇」 每局的奇遇不一定相同:也见过「三月兔,拜师学习中!」,1-1 时本局奇遇显示「???」",
+          "summary": {
+            "type": "",
+            "desc": "你会在幕后茶歇遇到三月兔。第一位面的最后的奖励节点将替换为幕后茶歇。",
+            "effects": [
+              "改变节点"
+            ],
+            "flow": true,
+            "verified": true
+          },
+          "data": {
+            "id": "1",
+            "name": "三月兔",
+            "type": "",
+            "desc": "你会在幕后茶歇遇到三月兔。第一位面的最后的奖励节点将替换为幕后茶歇。",
+            "flow_effects": [
+              "奖励节点变为「幕后茶歇」",
+              "第一位面最后一个奖励节点替换为「幕后茶歇」",
+              "每局的奇遇不一定相同:也见过「三月兔,拜师学习中!」,1-1 时本局奇遇显示「???」"
+            ],
+            "screens": [
+              "tea_break"
+            ],
+            "effects": [
+              "改变节点"
+            ],
+            "flow": true,
+            "verified": true,
+            "source": "维护者告知(2026-11-14);游戏内「主角光环与奇遇详情」气泡(2026-11-16 实机);「拜师学习中」2026-11-19~26 实机 OCR",
+            "origin": "公共",
+            "seen_count": 2
+          }
+        },
+        {
+          "id": "2",
+          "name": "不死狼",
+          "sort": 1.0,
+          "search": "不死狼  不死狼将在【幕后茶歇】找你聊聊新的委托。本局将出现【幕后茶歇】奖励节点 本局出现【幕后茶歇】奖励节点,有时写明是第一位面最后一个奖励节点替换为「幕后茶歇」 在幕后茶歇接取「委托」 每局的奇遇不一定相同:也见过「不死狼为你接下了一项委托。」,1-1 时本局奇遇显示「???」,之后奇遇详情里写着已接的委托内容、当前进度和奖励(见过「拥有 50 总金币」,奖励红钻)",
+          "summary": {
+            "type": "",
+            "desc": "不死狼将在【幕后茶歇】找你聊聊新的委托。本局将出现【幕后茶歇】奖励节点",
+            "effects": [
+              "改变节点",
+              "经济"
+            ],
+            "flow": true,
+            "verified": true
+          },
+          "data": {
+            "id": "2",
+            "name": "不死狼",
+            "type": "",
+            "desc": "不死狼将在【幕后茶歇】找你聊聊新的委托。本局将出现【幕后茶歇】奖励节点",
+            "flow_effects": [
+              "本局出现【幕后茶歇】奖励节点,有时写明是第一位面最后一个奖励节点替换为「幕后茶歇」",
+              "在幕后茶歇接取「委托」",
+              "每局的奇遇不一定相同:也见过「不死狼为你接下了一项委托。」,1-1 时本局奇遇显示「???」,之后奇遇详情里写着已接的委托内容、当前进度和奖励(见过「拥有 50 总金币」,奖励红钻)"
+            ],
+            "screens": [
+              "tea_break",
+              "commission"
+            ],
+            "effects": [
+              "改变节点",
+              "经济"
+            ],
+            "flow": true,
+            "verified": true,
+            "source": "游戏内「主角光环与奇遇详情」(2026-11-14 实测,2026-11-18 实机截图);维护者告知;「第一位面的最后的奖励节点」的说法和委托内容是 2026-11-21~26 实机 OCR",
+            "origin": "公共",
+            "seen_count": 4
+          }
+        },
+        {
+          "id": "3",
+          "name": "泡泡狼",
+          "sort": 2.0,
+          "search": "泡泡狼  泡泡狼正在悄悄骇入……骇入了节点系统!所有狂化节点都变成弱化节点了! 所有狂化节点变为弱化节点 投资策略出现「选择一个 / 两个都带走」布局:左侧 1 张,右侧 2 张一起拿 右侧两张投资策略共用一个刷新按钮,刷新会把这两张一起换掉 第一位面最后一个奖励节点替换为「幕后茶歇」 每局的奇遇不一定相同,上面几种不一定同时出现;见过「骇入了节点系统!所有狂化节点都变成弱化节点了!」「泡泡狼骇入了系统,为你改造了本局的投资策略」「泡泡狼会在【幕后茶歇】敲下一串神秘代码。第一位面的最后的奖励节点将替换为幕后茶歇。」",
+          "summary": {
+            "type": "",
+            "desc": "泡泡狼正在悄悄骇入……骇入了节点系统!所有狂化节点都变成弱化节点了!",
+            "effects": [
+              "改变节点",
+              "商店刷新"
+            ],
+            "flow": true,
+            "verified": false
+          },
+          "data": {
+            "id": "3",
+            "name": "泡泡狼",
+            "type": "",
+            "desc": "泡泡狼正在悄悄骇入……骇入了节点系统!所有狂化节点都变成弱化节点了!",
+            "flow_effects": [
+              "所有狂化节点变为弱化节点",
+              "投资策略出现「选择一个 / 两个都带走」布局:左侧 1 张,右侧 2 张一起拿",
+              "右侧两张投资策略共用一个刷新按钮,刷新会把这两张一起换掉",
+              "第一位面最后一个奖励节点替换为「幕后茶歇」",
+              "每局的奇遇不一定相同,上面几种不一定同时出现;见过「骇入了节点系统!所有狂化节点都变成弱化节点了!」「泡泡狼骇入了系统,为你改造了本局的投资策略」「泡泡狼会在【幕后茶歇】敲下一串神秘代码。第一位面的最后的奖励节点将替换为幕后茶歇。」"
+            ],
+            "screens": [
+              "strategy_choice",
+              "tea_break"
+            ],
+            "effects": [
+              "改变节点",
+              "商店刷新"
+            ],
+            "flow": true,
+            "verified": false,
+            "source": "游戏内「主角光环与奇遇详情」(2026-11-18 实机截图);组合投资策略布局来自 M7A v2026.11.18(维护者 2026-11-20:以 M7A 为准),我们还没截到;「改造了本局的投资策略」「幕后茶歇」两种说明是 2026-11-21~30 实机 OCR",
+            "origin": "公共",
+            "seen_count": 0
+          }
+        }
+      ]
+    },
+    "guides": {
+      "ddl": "CREATE TABLE guides (\n    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort REAL NOT NULL DEFAULT 0,\n    search TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL)",
+      "count": 300,
+      "columns": [
+        "id",
+        "name",
+        "sort",
+        "search",
+        "summary",
+        "data"
+      ],
+      "data_json_keys": [
+        "augments",
+        "author",
+        "carries",
+        "core_idea",
+        "description",
+        "edited",
+        "emblem",
+        "emblems",
+        "environments",
+        "equip_order",
+        "example_boards",
+        "expired",
+        "expired_items",
+        "favour",
+        "final_board",
+        "game_version",
+        "id",
+        "key_traits",
+        "level",
+        "likes",
+        "published",
+        "recent_favour",
+        "recommended_augments",
+        "season_id",
+        "share_code",
+        "stage_traits",
+        "sub_expired",
+        "sub_season_id",
+        "support_hard",
+        "tempo_labels",
+        "title",
+        "use_count"
+      ],
+      "samples": [
+        {
+          "id": "6b0563bc7e038bf0479b580b",
+          "name": "【1巡海游侠4反击】爱玩云璃的有福了，老铁刀刀烈火反击玩到爽",
+          "sort": -1.1e-08,
+          "search": "【1巡海游侠4反击】爱玩云璃的有福了，老铁刀刀烈火反击玩到爽 云璃 反击 小小巨人 追击 召唤 治疗 巡海游侠 机心巧匠 星间旅人 少女乐队 重点：如果开局没有反击转，那就上万敌组4反击，伤害也足够，不上藿藿一直上万敌就行，藿藿很需要叠层，鞋子不够尽量不拿藿藿。\n开局可以凹一个反击星徽或蓝钻，主角光环有命定主角一定要给符玄，前面尽量不多花钱，1-4开始升6级d云璃，6级d完三星云璃开始攒钱升级，期间拿二星符玄，8级少d牌先升级，有需要的就买，9级开始d四费，10级d克拉拉和不死途，这样比较稳，也可以拿龙丹选反击buff换掉万敌，灵活调整",
+          "summary": {
+            "use_count": 0,
+            "favour": 11,
+            "support_hard": true,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "6级搜牌"
+            ],
+            "carries": [
+              "云璃"
+            ],
+            "author": "心事郁结i",
+            "published": "2026-11-28",
+            "key_traits": [
+              "4反击",
+              "3小小巨人",
+              "3追击",
+              "2召唤",
+              "2治疗",
+              "1巡海游侠",
+              "1机心巧匠",
+              "1星间旅人",
+              "1少女乐队"
+            ]
+          },
+          "data": {
+            "id": "6b0563bc7e038bf0479b580b",
+            "title": "【1巡海游侠4反击】爱玩云璃的有福了，老铁刀刀烈火反击玩到爽",
+            "use_count": 0,
+            "likes": 6,
+            "favour": 11,
+            "recent_favour": 0,
+            "support_hard": true,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "6级搜牌"
+            ],
+            "environments": [
+              "反击邀请",
+              "蓝钻贵族",
+              "红钻贵族"
+            ],
+            "core_idea": "重点：如果开局没有反击转，那就上万敌组4反击，伤害也足够，不上藿藿一直上万敌就行，藿藿很需要叠层，鞋子不够尽量不拿藿藿。\n开局可以凹一个反击星徽或蓝钻，主角光环有命定主角一定要给符玄，前面尽量不多花钱，1-4开始升6级d云璃，6级d完三星云璃开始攒钱升级，期间拿二星符玄，8级少d牌先升级，有需要的就买，9级开始d四费，10级d克拉拉和不死途，这样比较稳，也可以拿龙丹选反击buff换掉万敌，灵活调整",
+            "description": "重点：如果开局没有反击转，那就上万敌组4反击，伤害也足够，不上藿藿一直上万敌就行，藿藿很需要叠层，鞋子不够尽量不拿藿藿。\n开局可以凹一个反击星徽或蓝钻，主角光环有命定主角一定要给符玄，前面尽量不多花钱，1-4开始升6级d云璃，6级d完三星云璃开始攒钱升级，期间拿二星符玄，8级少d牌先升级，有需要的就买，9级开始d四费，10级d克拉拉和不死途，这样比较稳，也可以拿龙丹选反击buff换掉万敌，灵活调整",
+            "carries": [
+              "云璃"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "云璃",
+                  "cost": 2,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "永动机",
+                    "冷笑话引擎",
+                    "火力风暴潮"
+                  ],
+                  "equipment2": [
+                    "碎星斩舰刀"
+                  ],
+                  "spotlights": [
+                    "终结火铳",
+                    "仰卧起坐"
+                  ]
+                },
+                {
+                  "name": "昔涟",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "永动机",
+                    "信心注入器",
+                    "闪光手榴弹"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "缇宝",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "追逐星辰"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "知更鸟",
+                  "cost": 2,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "不死途",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "符玄",
+                  "cost": 3,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "痛觉阻断芯片",
+                    "很硬的甲"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "命定主角",
+                    "守阵者"
+                  ]
+                },
+                {
+                  "name": "藿藿",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "星航履",
+                    "流星飞翼"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "反击星徽"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "风堇",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "生命之环"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "克拉拉",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "反击",
+                "count": 4,
+                "layer": 4
+              },
+              {
+                "name": "小小巨人",
+                "count": 3,
+                "layer": 3
+              },
+              {
+                "name": "追击",
+                "count": 3,
+                "layer": 3
+              },
+              {
+                "name": "召唤",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "治疗",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "巡海游侠",
+                "count": 1,
+                "layer": 1
+              },
+              {
+                "name": "机心巧匠",
+                "count": 1,
+                "layer": 1
+              },
+              {
+                "name": "星间旅人",
+                "count": 1,
+                "layer": 1
+              },
+              {
+                "name": "少女乐队",
+                "count": 1,
+                "layer": 1
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "光能电池",
+                "折叠小刀",
+                "幸运星",
+                "轮滑鞋",
+                "量产型装甲"
+              ],
+              "compose": [
+                "永动机",
+                "冷笑话引擎",
+                "火力风暴潮"
+              ]
+            },
+            "recommended_augments": [
+              "淘金客",
+              "概率事件",
+              "采购专员•彩",
+              "反击星徽",
+              "蓝钻闪耀",
+              "钻石恒永久"
+            ],
+            "augments": {
+              "first": [
+                "淘金客",
+                "概率事件",
+                "采购专员•彩"
+              ],
+              "second": [
+                "反击星徽",
+                "蓝钻闪耀",
+                "钻石恒永久"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "海瑟音",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "瓦尔特",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "三月七",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "云璃",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "知更鸟",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "三月七",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "符玄",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "万敌",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "托帕&账账",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "持续伤害",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "开拓银轨",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "追击",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "反击",
+                  "count": 3,
+                  "layer": 2
+                },
+                {
+                  "name": "小小巨人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "少女乐队",
+                  "count": 1,
+                  "layer": 1
+                }
+              ]
+            },
+            "share_code": "NgnEKEeR+bWnX6Z612AQO8BRAooge0jCSKugx3WAX0o=",
+            "emblem": true,
+            "emblems": [
+              "反击星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-11-28",
+            "edited": "2026-11-28",
+            "author": "心事郁结i"
+          }
+        },
+        {
+          "id": "6b150d0006e303699664d9b1",
+          "name": "【5梦境交织4群攻】运营稳健，1星黄泉一刀200亿！！！",
+          "sort": -1.3e-08,
+          "search": "【5梦境交织4群攻】运营稳健，1星黄泉一刀200亿！！！ 黄泉 梦境交织 群攻 奇兽花园 仙舟舰队 召唤 治疗 1.前中期dot过度最佳，攒钱7级d牌；\n2.切记大丽花至少双风扇后才建议转黄泉阵容；\n3.dot阵容随意升2星，保连胜最重要；\n4.优先找齐大丽花装备，其次黄泉红绿灯；\n5.仙舟转随缘装，没有就换断头台，此时灵砂可换缇宝或翡翠，4群攻并不刚需；\n6.dot过渡到2-6，正常稳定7级和80+经济，此时开始d牌，看情况转黄泉；\n7.谨记梦境始终只能大丽花连黄泉！！！\n8.最后给我入梦启航！！！",
+          "summary": {
+            "use_count": 0,
+            "favour": 13,
+            "support_hard": true,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "7级搜牌"
+            ],
+            "carries": [
+              "黄泉"
+            ],
+            "author": "142839jwjdhhwiqj",
+            "published": "2026-12-06",
+            "key_traits": [
+              "5梦境交织",
+              "4群攻",
+              "3奇兽花园",
+              "2仙舟舰队",
+              "2召唤",
+              "2治疗"
+            ]
+          },
+          "data": {
+            "id": "6b150d0006e303699664d9b1",
+            "title": "【5梦境交织4群攻】运营稳健，1星黄泉一刀200亿！！！",
+            "use_count": 0,
+            "likes": 8,
+            "favour": 13,
+            "recent_favour": 0,
+            "support_hard": true,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "7级搜牌"
+            ],
+            "environments": [
+              "彩虹时代",
+              "经济严重过热",
+              "过剩经费"
+            ],
+            "core_idea": "1.前中期Dot过度最佳，攒钱7级D牌；\n2.切记大丽花至少双风扇后才建议转黄泉阵容；\n3.Dot阵容随意升2星，保连胜最重要；\n4.优先找齐大丽花装备，其次黄泉红绿灯；\n5.仙舟转随缘装，没有就换断头台，此时灵砂可换缇宝或翡翠，4群攻并不刚需；\n6.Dot过渡到2-6，正常稳定7级和80+经济，此时开始D牌，看情况转黄泉；\n7.谨记梦境始终只能大丽花连黄泉！！！\n8.最后给我入梦启航！！！",
+            "description": "1.前中期Dot过度最佳，攒钱7级D牌；\n2.切记大丽花至少双风扇后才建议转黄泉阵容；\n3.Dot阵容随意升2星，保连胜最重要；\n4.优先找齐大丽花装备，其次黄泉红绿灯；\n5.仙舟转随缘装，没有就换断头台，此时灵砂可换缇宝或翡翠，4群攻并不刚需；\n6.Dot过渡到2-6，正常稳定7级和80+经济，此时开始D牌，看情况转黄泉；\n7.谨记梦境始终只能大丽花连黄泉！！！\n8.最后给我入梦启航！！！",
+            "carries": [
+              "黄泉"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "黄泉",
+                  "cost": 4,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "碎星斩舰刀",
+                    "冷笑话引擎",
+                    "仙舟舰队星徽"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "社交大师",
+                    "命定主角",
+                    "终结精英"
+                  ]
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "蓄能帆",
+                    "很硬的甲"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "长夜月",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "灵砂",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [
+                    "光速螺旋桨",
+                    "星航履",
+                    "光速螺旋桨"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "薪火相传",
+                    "心灵激励师",
+                    "前台专家"
+                  ]
+                },
+                {
+                  "name": "赛飞儿",
+                  "cost": 3,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "翻飞之币"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "行星钻地弹"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "风堇",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "痛觉阻断芯片"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "黑天鹅",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "梦境交织",
+                "count": 5,
+                "layer": 5
+              },
+              {
+                "name": "群攻",
+                "count": 4,
+                "layer": 4
+              },
+              {
+                "name": "奇兽花园",
+                "count": 3,
+                "layer": 3
+              },
+              {
+                "name": "仙舟舰队",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "召唤",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "治疗",
+                "count": 2,
+                "layer": 2
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "轮滑鞋",
+                "以太钻头",
+                "光能电池",
+                "幸运星",
+                "折叠小刀"
+              ],
+              "compose": [
+                "光速螺旋桨",
+                "光速螺旋桨",
+                "星航履"
+              ]
+            },
+            "recommended_augments": [
+              "公司军火更新•彩",
+              "公司军火更新•金",
+              "公司军火更新•银",
+              "淘金客",
+              "小复制+",
+              "自由市场"
+            ],
+            "augments": {
+              "first": [
+                "公司军火更新•彩",
+                "公司军火更新•金",
+                "公司军火更新•银"
+              ],
+              "second": [
+                "淘金客",
+                "小复制+",
+                "自由市场"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "海瑟音",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "灵砂",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "赛飞儿",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "海瑟音",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "椒丘",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "娜塔莎",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "赛飞儿",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "持续伤害",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "仙舟舰队",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "群攻",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "持续伤害",
+                  "count": 5,
+                  "layer": 5
+                },
+                {
+                  "name": "仙舟舰队",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "梦境交织",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 1,
+                  "layer": 1
+                }
+              ]
+            },
+            "share_code": "w421K7DYwV7gHA0RAJPRYCWDNHfqwVd4lwmKKJW/mXE=",
+            "emblem": true,
+            "emblems": [
+              "仙舟舰队星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-12-06",
+            "edited": "2026-12-06",
+            "author": "142839jwjdhhwiqj"
+          }
+        },
+        {
+          "id": "6b116ee918ff7ce3661bc8f8",
+          "name": "【2双龙吟5梦境交织】帕姆王主C！唯一拯救帕姆王的办法",
+          "sort": -1.4e-08,
+          "search": "【2双龙吟5梦境交织】帕姆王主c！唯一拯救帕姆王的办法 帕姆王 梦境交织 双龙吟 开拓银轨 小小巨人 群攻 击破 星间旅人 一定要五梦境交织，大丽花要三星，靠的是大丽花通过梦境交织提供高额的后台强度硬堆，帕姆王一定要有情侣转。前期靠列车或者dot过渡，找到黄泉后可以用黄泉，大丽花在低压下可以带星航履，风扇一定要带，帕姆王比较缺幸运一击，可以合一些旗子，当然也可以跟我一样带砂金。9人口不带砂金能打，黑天鹅纯凑羁绊，中期能保证活下来就行",
+          "summary": {
+            "use_count": 0,
+            "favour": 14,
+            "support_hard": false,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "速升9级"
+            ],
+            "carries": [
+              "帕姆王"
+            ],
+            "author": "次元派拉",
+            "published": "2026-12-03",
+            "key_traits": [
+              "5梦境交织",
+              "2双龙吟",
+              "2开拓银轨",
+              "2小小巨人",
+              "2群攻",
+              "2击破",
+              "1星间旅人"
+            ]
+          },
+          "data": {
+            "id": "6b116ee918ff7ce3661bc8f8",
+            "title": "【2双龙吟5梦境交织】帕姆王主C！唯一拯救帕姆王的办法",
+            "use_count": 0,
+            "likes": 7,
+            "favour": 14,
+            "recent_favour": 0,
+            "support_hard": false,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "速升9级"
+            ],
+            "environments": [
+              "红钻贵族",
+              "梦境交织邀请"
+            ],
+            "core_idea": "一定要五梦境交织，大丽花要三星，靠的是大丽花通过梦境交织提供高额的后台强度硬堆，帕姆王一定要有情侣转。前期靠列车或者dot过渡，找到黄泉后可以用黄泉，大丽花在低压下可以带星航履，风扇一定要带，帕姆王比较缺幸运一击，可以合一些旗子，当然也可以跟我一样带砂金。9人口不带砂金能打，黑天鹅纯凑羁绊，中期能保证活下来就行",
+            "description": "一定要五梦境交织，大丽花要三星，靠的是大丽花通过梦境交织提供高额的后台强度硬堆，帕姆王一定要有情侣转。前期靠列车或者dot过渡，找到黄泉后可以用黄泉，大丽花在低压下可以带星航履，风扇一定要带，帕姆王比较缺幸运一击，可以合一些旗子，当然也可以跟我一样带砂金。9人口不带砂金能打，黑天鹅纯凑羁绊，中期能保证活下来就行",
+            "carries": [
+              "帕姆王"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "黄泉",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "雪衣",
+                  "cost": 5,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "丹恒•饮月",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "帕姆王",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": true,
+                  "equipment": [
+                    "反卫星狙击枪",
+                    "斩首行动",
+                    "梦境交织星徽"
+                  ],
+                  "equipment2": [
+                    "杀红眼"
+                  ],
+                  "spotlights": [
+                    "天选幸运儿",
+                    "全阶共鸣",
+                    "后台专家"
+                  ]
+                },
+                {
+                  "name": "黑天鹅",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "丹恒•腾荒",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [
+                    "反重力皮靴",
+                    "反重力皮靴",
+                    "光速螺旋桨"
+                  ],
+                  "equipment2": [
+                    "星航履"
+                  ],
+                  "spotlights": [
+                    "靴履收藏家",
+                    "风眼骑士",
+                    "速度专家"
+                  ]
+                },
+                {
+                  "name": "砂金",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "缇宝",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "梦境交织",
+                "count": 5,
+                "layer": 5
+              },
+              {
+                "name": "双龙吟",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "开拓银轨",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "小小巨人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "群攻",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "击破",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星间旅人",
+                "count": 1,
+                "layer": 1
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "轮滑鞋",
+                "轮滑鞋",
+                "和平手枪",
+                "以太钻头",
+                "幸运星"
+              ],
+              "compose": [
+                "梦境交织星徽",
+                "反重力皮靴",
+                "光速螺旋桨"
+              ]
+            },
+            "recommended_augments": [],
+            "augments": {
+              "first": [],
+              "second": []
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "瓦尔特",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "星期日",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "三月七",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "开拓者",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "姬子•启行",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "黄泉",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "开拓者",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "砂金",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "千冶•刃",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "开拓银轨",
+                  "count": 4,
+                  "layer": 4
+                }
+              ],
+              "middle": [
+                {
+                  "name": "开拓银轨",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星核猎手",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "梦境交织",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "群攻",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "能量",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 1,
+                  "layer": 1
+                }
+              ]
+            },
+            "share_code": "IigLxM32WtC8RbdzbnaMNhFgOPUggek8VnYyuLr3mbM=",
+            "emblem": true,
+            "emblems": [
+              "梦境交织星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-12-03",
+            "edited": "2026-12-03",
+            "author": "次元派拉"
+          }
+        },
+        {
+          "id": "6afc24b15a4dafdc3e376bc4",
+          "name": "【1巡海游侠4连击】玉面手雷王小桂子",
+          "sort": -1.4e-08,
+          "search": "【1巡海游侠4连击】玉面手雷王小桂子 桂乃芬 连击 幻月游戏 仙舟舰队 小小巨人 召唤 巡海游侠 少女乐队 1.开局是连击转or追击转or1费相关可爽玩\n2.前期依旧3dot2仙舟过渡，如果天胡直接三星，直接上拐打直伤\n3.连击转玩法，小桂子光环优先选幸运一击相关\n追击转玩法，满爆后小桂子光环优先选提升前台强度或者伤害增幅光环\n连击转配风暴潮 追击转配暴击刀\n4.高难6级后优先上生存位（白露、罗刹、2星灵砂）和生存装，多的护甲直接合减伤甲",
+          "summary": {
+            "use_count": 0,
+            "favour": 14,
+            "support_hard": true,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "5级搜牌"
+            ],
+            "carries": [
+              "桂乃芬"
+            ],
+            "author": "九方墨墨",
+            "published": "2026-11-17",
+            "key_traits": [
+              "4连击",
+              "3幻月游戏",
+              "2仙舟舰队",
+              "2小小巨人",
+              "2召唤",
+              "1巡海游侠",
+              "1少女乐队"
+            ]
+          },
+          "data": {
+            "id": "6afc24b15a4dafdc3e376bc4",
+            "title": "【1巡海游侠4连击】玉面手雷王小桂子",
+            "use_count": 0,
+            "likes": 10,
+            "favour": 14,
+            "recent_favour": 0,
+            "support_hard": true,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "5级搜牌"
+            ],
+            "environments": [
+              "蓝钻贵族",
+              "连击邀请",
+              "追击邀请"
+            ],
+            "core_idea": "1.开局是连击转or追击转or1费相关可爽玩\n2.前期依旧3dot2仙舟过渡，如果天胡直接三星，直接上拐打直伤\n3.连击转玩法，小桂子光环优先选幸运一击相关\n追击转玩法，满爆后小桂子光环优先选提升前台强度或者伤害增幅光环\n连击转配风暴潮 追击转配暴击刀\n4.高难6级后优先上生存位（白露、罗刹、2星灵砂）和生存装，多的护甲直接合减伤甲",
+            "description": "1.开局是连击转or追击转or1费相关可爽玩\n2.前期依旧3dot2仙舟过渡，如果天胡直接三星，直接上拐打直伤\n3.连击转玩法，小桂子光环优先选幸运一击相关\n追击转玩法，满爆后小桂子光环优先选提升前台强度或者伤害增幅光环\n连击转配风暴潮 追击转配暴击刀\n4.高难6级后优先上生存位（白露、罗刹、2星灵砂）和生存装，多的护甲直接合减伤甲",
+            "carries": [
+              "桂乃芬"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "桂乃芬",
+                  "cost": 1,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "连击星徽",
+                    "火力风暴潮"
+                  ],
+                  "equipment2": [
+                    "追击星徽",
+                    "高周波电锯"
+                  ],
+                  "spotlights": [
+                    "战技精英",
+                    "蚁群效应",
+                    "刀具收藏家"
+                  ]
+                },
+                {
+                  "name": "知更鸟",
+                  "cost": 2,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "昔涟",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "永动机"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "刻律德菈",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "电磁弹射器",
+                    "信心注入器"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "星期日",
+                  "cost": 2,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "风堇",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "绝对热量",
+                    "痛觉阻断芯片",
+                    "生命之环"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "寒鸦",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "追逐星辰"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "毒药专家"
+                  ]
+                },
+                {
+                  "name": "不死途",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "连击",
+                "count": 4,
+                "layer": 4
+              },
+              {
+                "name": "幻月游戏",
+                "count": 3,
+                "layer": 3
+              },
+              {
+                "name": "仙舟舰队",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "小小巨人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "召唤",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "巡海游侠",
+                "count": 1,
+                "layer": 1
+              },
+              {
+                "name": "少女乐队",
+                "count": 1,
+                "layer": 1
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "轮滑鞋",
+                "折叠小刀",
+                "蓝钻"
+              ],
+              "compose": []
+            },
+            "recommended_augments": [
+              "连击星徽",
+              "追击星徽",
+              "连击星徽套组",
+              "价值投资•金"
+            ],
+            "augments": {
+              "first": [
+                "连击星徽",
+                "追击星徽",
+                "连击星徽套组"
+              ],
+              "second": [
+                "价值投资•金"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "灵砂",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "海瑟音",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 3,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "星期日",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "知更鸟",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "刻律德菈",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "持续伤害",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "仙舟舰队",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "梦境交织",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "小小巨人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "连击",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "少女乐队",
+                  "count": 1,
+                  "layer": 1
+                }
+              ]
+            },
+            "share_code": "RDTF3H4yZbNDeTr31x8z3EEcuDl+XCiaHQPV05fX7aQ=",
+            "emblem": true,
+            "emblems": [
+              "连击星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-11-17",
+            "edited": "2026-11-17",
+            "author": "九方墨墨"
+          }
+        },
+        {
+          "id": "6b15888518ff7ce3661bc9dd",
+          "name": "【5梦境交织4击破】试用流萤梦境转",
+          "sort": -1.5e-08,
+          "search": "【5梦境交织4击破】试用流萤梦境转 流萤 梦境交织 击破 星核猎手 小小巨人 星间旅人 刷开局，出梦境微章，前期波提欧过度，7级追3星大丽花和流萤。",
+          "summary": {
+            "use_count": 0,
+            "favour": 15,
+            "support_hard": false,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "7级搜牌"
+            ],
+            "carries": [
+              "流萤"
+            ],
+            "author": "必痛鸽a",
+            "published": "2026-12-07",
+            "key_traits": [
+              "5梦境交织",
+              "4击破",
+              "2星核猎手",
+              "2小小巨人",
+              "1星间旅人"
+            ]
+          },
+          "data": {
+            "id": "6b15888518ff7ce3661bc9dd",
+            "title": "【5梦境交织4击破】试用流萤梦境转",
+            "use_count": 0,
+            "likes": 7,
+            "favour": 15,
+            "recent_favour": 0,
+            "support_hard": false,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "7级搜牌"
+            ],
+            "environments": [
+              "梦境交织邀请",
+              "红钻贵族",
+              "蓝钻贵族"
+            ],
+            "core_idea": "刷开局，出梦境微章，前期波提欧过度，7级追3星大丽花和流萤。",
+            "description": "刷开局，出梦境微章，前期波提欧过度，7级追3星大丽花和流萤。",
+            "carries": [
+              "流萤"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "流萤",
+                  "cost": 2,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "梦境交织星徽",
+                    "斩首行动",
+                    "虫洞掘进钻头"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "灵魂打击者",
+                    "伤痕击破者",
+                    "双数成阵"
+                  ]
+                },
+                {
+                  "name": "波提欧",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "雪衣",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [
+                    "星航履",
+                    "光速螺旋桨",
+                    "反重力皮靴"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "风眼骑士",
+                    "靴履收藏家",
+                    "如履添翼"
+                  ]
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "黑天鹅",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "长夜月",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "缇宝",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "梦境交织",
+                "count": 5,
+                "layer": 5
+              },
+              {
+                "name": "击破",
+                "count": 4,
+                "layer": 4
+              },
+              {
+                "name": "星核猎手",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "小小巨人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星间旅人",
+                "count": 1,
+                "layer": 1
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "轮滑鞋",
+                "光能电池",
+                "以太钻头"
+              ],
+              "compose": [
+                "星航履",
+                "光速螺旋桨",
+                "反重力皮靴"
+              ]
+            },
+            "recommended_augments": [
+              "公司军火更新•金",
+              "好运来",
+              "专家招募"
+            ],
+            "augments": {
+              "first": [
+                "公司军火更新•金",
+                "好运来",
+                "专家招募"
+              ],
+              "second": []
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "娜塔莎",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "流萤",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "长夜月",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "千冶•刃",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "星间旅人",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "持续伤害",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "击破",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "梦境交织",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "击破",
+                  "count": 3,
+                  "layer": 2
+                },
+                {
+                  "name": "星核猎手",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 1,
+                  "layer": 1
+                }
+              ]
+            },
+            "share_code": "eCHXDv8CYDN3FVsnXnmSxc41Fqoi2OVLkBEdiw3sUXg=",
+            "emblem": true,
+            "emblems": [
+              "梦境交织星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-12-07",
+            "edited": "2026-12-07",
+            "author": "必痛鸽a"
+          }
+        },
+        {
+          "id": "6b0efd5618ff7ce3661bc880",
+          "name": "【5梦境交织4击破】交织叠满击破线，流萤输出无上限",
+          "sort": -1.6e-08,
+          "search": "【5梦境交织4击破】交织叠满击破线，流萤输出无上限 流萤 梦境交织 击破 星间旅人 星核猎手 召唤 拿一个梦境转开玩。共舞选大丽花和流萤，优先大丽花的装备。优先拿装备类投资策略。在7级d三星大丽花顺便d三星流萤。如果拿到仙舟转就代替钻头，上雪衣或寒鸦凑二仙舟给流萤提供巨量伤害增幅。奖励关用波提欧花火忘归人(前台)在奖励关叠口袋！奖励关叠口袋！原理是利用带风扇的大丽花通过三梦境给流萤赋予上千的前台强度。",
+          "summary": {
+            "use_count": 0,
+            "favour": 16,
+            "support_hard": true,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "7级搜牌"
+            ],
+            "carries": [
+              "流萤"
+            ],
+            "author": "究极无敌可爱爱莉希雅",
+            "published": "2026-12-02",
+            "key_traits": [
+              "5梦境交织",
+              "4击破",
+              "2星间旅人",
+              "2星核猎手",
+              "2召唤"
+            ]
+          },
+          "data": {
+            "id": "6b0efd5618ff7ce3661bc880",
+            "title": "【5梦境交织4击破】交织叠满击破线，流萤输出无上限",
+            "use_count": 0,
+            "likes": 13,
+            "favour": 16,
+            "recent_favour": 0,
+            "support_hard": true,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "7级搜牌"
+            ],
+            "environments": [
+              "红钻贵族",
+              "梦境交织邀请",
+              "蓝钻贵族"
+            ],
+            "core_idea": "拿一个梦境转开玩。共舞选大丽花和流萤，优先大丽花的装备。优先拿装备类投资策略。在7级d三星大丽花顺便d三星流萤。如果拿到仙舟转就代替钻头，上雪衣或寒鸦凑二仙舟给流萤提供巨量伤害增幅。奖励关用波提欧花火忘归人(前台)在奖励关叠口袋！奖励关叠口袋！原理是利用带风扇的大丽花通过三梦境给流萤赋予上千的前台强度。",
+            "description": "拿一个梦境转开玩。共舞选大丽花和流萤，优先大丽花的装备。优先拿装备类投资策略。在7级d三星大丽花顺便d三星流萤。如果拿到仙舟转就代替钻头，上雪衣或寒鸦凑二仙舟给流萤提供巨量伤害增幅。奖励关用波提欧花火忘归人(前台)在奖励关叠口袋！奖励关叠口袋！原理是利用带风扇的大丽花通过三梦境给流萤赋予上千的前台强度。",
+            "carries": [
+              "流萤"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "流萤",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": true,
+                  "equipment": [
+                    "梦境交织星徽",
+                    "虫洞掘进钻头",
+                    "虫洞掘进钻头"
+                  ],
+                  "equipment2": [
+                    "杀红眼",
+                    "斩首行动"
+                  ],
+                  "spotlights": [
+                    "伤痕击破者",
+                    "双数跃迁",
+                    "灵魂打击者"
+                  ]
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "波提欧",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "昔涟",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "永动机"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [
+                    "光速螺旋桨",
+                    "星航履",
+                    "光速螺旋桨"
+                  ],
+                  "equipment2": [
+                    "反重力皮靴"
+                  ],
+                  "spotlights": [
+                    "风眼骑士",
+                    "靴履收藏家",
+                    "如履添翼"
+                  ]
+                },
+                {
+                  "name": "忘归人",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "长夜月",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "黑天鹅",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "梦境交织",
+                "count": 5,
+                "layer": 5
+              },
+              {
+                "name": "击破",
+                "count": 4,
+                "layer": 4
+              },
+              {
+                "name": "星间旅人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星核猎手",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "召唤",
+                "count": 2,
+                "layer": 2
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "红钻",
+                "轮滑鞋",
+                "以太钻头",
+                "光能电池"
+              ],
+              "compose": [
+                "梦境交织星徽",
+                "光速螺旋桨",
+                "虫洞掘进钻头"
+              ]
+            },
+            "recommended_augments": [
+              "全都要•彩",
+              "公司军火更新•金",
+              "好运来",
+              "公司军火更新•银",
+              "自由市场",
+              "打捞人才库"
+            ],
+            "augments": {
+              "first": [
+                "全都要•彩",
+                "公司军火更新•金",
+                "好运来"
+              ],
+              "second": [
+                "公司军火更新•银",
+                "自由市场",
+                "打捞人才库"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "流萤",
+                    "cost": 2,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "流萤",
+                    "cost": 2,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "长夜月",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "击破",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "梦境交织",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "梦境交织",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "击破",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 2,
+                  "layer": 2
+                }
+              ]
+            },
+            "share_code": "BkgXgvVaseHARddW9gf+qeHuoviBHcCHQdxv7vTBRFE=",
+            "emblem": true,
+            "emblems": [
+              "梦境交织星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-12-02",
+            "edited": "2026-12-02",
+            "author": "究极无敌可爱爱莉希雅"
+          }
+        },
+        {
+          "id": "6b15bd8e18ff7ce3661bc9e9",
+          "name": "【5梦境交织4击破】甘泽视频梦转流萤正统玩法",
+          "sort": -1.6e-08,
+          "search": "【5梦境交织4击破】甘泽视频梦转流萤正统玩法 流萤 大丽花 梦境交织 击破 星间旅人 星核猎手 小小巨人 开局波提欧忘归人，最好1-3有56层优势口袋，所有手法和技巧看甘泽视频。五梦境阵容大丽花是核心，7级d3星大丽花顺手d3星流萤。前期用熟悉阵容带梦转过渡，低配就3dot2击破，1-8上波提欧、忘归人、花火继续叠优势口袋，1-9上6抽出流萤和大丽花之后，存钱上7继续抽出三星大丽花，7级就是5梦境4击破（有千冶刃就用中期阵容，猎手装备给流萤），8级黑天鹅，9级雪衣，有转先仙舟后梦转提宝踢长夜月。",
+          "summary": {
+            "use_count": 0,
+            "favour": 16,
+            "support_hard": false,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "7级搜牌"
+            ],
+            "carries": [
+              "流萤",
+              "大丽花"
+            ],
+            "author": "许愿缪尔赛思",
+            "published": "2026-12-07",
+            "key_traits": [
+              "5梦境交织",
+              "5击破",
+              "2星间旅人",
+              "2星核猎手",
+              "2小小巨人"
+            ]
+          },
+          "data": {
+            "id": "6b15bd8e18ff7ce3661bc9e9",
+            "title": "【5梦境交织4击破】甘泽视频梦转流萤正统玩法",
+            "use_count": 0,
+            "likes": 7,
+            "favour": 16,
+            "recent_favour": 0,
+            "support_hard": false,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "7级搜牌"
+            ],
+            "environments": [
+              "梦境交织邀请",
+              "红钻贵族",
+              "蓝钻贵族"
+            ],
+            "core_idea": "开局波提欧忘归人，最好1-3有56层优势口袋，所有手法和技巧看甘泽视频。五梦境阵容大丽花是核心，7级D3星大丽花顺手D3星流萤。前期用熟悉阵容带梦转过渡，低配就3dot2击破，1-8上波提欧、忘归人、花火继续叠优势口袋，1-9上6抽出流萤和大丽花之后，存钱上7继续抽出三星大丽花，7级就是5梦境4击破（有千冶刃就用中期阵容，猎手装备给流萤），8级黑天鹅，9级雪衣，有转先仙舟后梦转提宝踢长夜月。",
+            "description": "开局波提欧忘归人，最好1-3有56层优势口袋，所有手法和技巧看甘泽视频。五梦境阵容大丽花是核心，7级D3星大丽花顺手D3星流萤。前期用熟悉阵容带梦转过渡，低配就3dot2击破，1-8上波提欧、忘归人、花火继续叠优势口袋，1-9上6抽出流萤和大丽花之后，存钱上7继续抽出三星大丽花，7级就是5梦境4击破（有千冶刃就用中期阵容，猎手装备给流萤），8级黑天鹅，9级雪衣，有转先仙舟后梦转提宝踢长夜月。",
+            "carries": [
+              "流萤",
+              "大丽花"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "流萤",
+                  "cost": 2,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "梦境交织星徽",
+                    "虫洞掘进钻头",
+                    "斩首行动"
+                  ],
+                  "equipment2": [
+                    "仙舟舰队星徽"
+                  ],
+                  "spotlights": [
+                    "灵魂打击者",
+                    "伤痕击破者",
+                    "双数跃迁"
+                  ]
+                },
+                {
+                  "name": "雪衣",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": [
+                    "毒药专家"
+                  ]
+                },
+                {
+                  "name": "波提欧",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "光速螺旋桨",
+                    "星航履",
+                    "光速螺旋桨"
+                  ],
+                  "equipment2": [
+                    "战场进化手册"
+                  ],
+                  "spotlights": [
+                    "风眼骑士",
+                    "薪火相传",
+                    "如履添翼"
+                  ]
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "黑天鹅",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "忘归人",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "缇宝",
+                  "cost": 4,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [
+                    "梦境交织星徽"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "梦境交织",
+                "count": 5,
+                "layer": 5
+              },
+              {
+                "name": "击破",
+                "count": 5,
+                "layer": 4
+              },
+              {
+                "name": "星间旅人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星核猎手",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "小小巨人",
+                "count": 2,
+                "layer": 2
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "以太钻头",
+                "轮滑鞋",
+                "光能电池",
+                "和平手枪",
+                "生命之花"
+              ],
+              "compose": [
+                "梦境交织星徽",
+                "光速螺旋桨",
+                "星航履"
+              ]
+            },
+            "recommended_augments": [
+              "梦境交织星徽套组",
+              "红钻闪耀",
+              "梦境交织星徽",
+              "采购专员•彩",
+              "军备供应链",
+              "仙舟舰队星徽套组"
+            ],
+            "augments": {
+              "first": [
+                "梦境交织星徽套组",
+                "红钻闪耀",
+                "梦境交织星徽"
+              ],
+              "second": [
+                "采购专员•彩",
+                "军备供应链",
+                "仙舟舰队星徽套组"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "海瑟音",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "娜塔莎",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "流萤",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 3,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "千冶•刃",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "长夜月",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "星间旅人",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "持续伤害",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "击破",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "击破",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "梦境交织",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星核猎手",
+                  "count": 2,
+                  "layer": 2
+                }
+              ]
+            },
+            "share_code": "67ZU84y+jpmAC/anyxwRRBmwKCBFovsvgIMrK7qrmqo=",
+            "emblem": true,
+            "emblems": [
+              "梦境交织星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-12-07",
+            "edited": "2026-12-07",
+            "author": "许愿缪尔赛思"
+          }
+        },
+        {
+          "id": "6b0ae60806e303699664d758",
+          "name": "【6击破2仙舟舰队】神秘炮仗女",
+          "sort": -1.8e-08,
+          "search": "【6击破2仙舟舰队】神秘炮仗女 桂乃芬 击破 仙舟舰队 星间旅人 小小巨人 梦境交织 连击 少女乐队 绝对的数值，由此而生的孤独，教会你伤害的是（没有击破星辉也没关系，影响不是很大）。前期建议还是要凑出二星白露不然很容易死，中期较爽，后期如果没有好的主角光环可能比较乏力",
+          "summary": {
+            "use_count": 0,
+            "favour": 18,
+            "support_hard": true,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "6级搜牌"
+            ],
+            "carries": [
+              "桂乃芬"
+            ],
+            "author": "快乐DR",
+            "published": "2026-11-28",
+            "key_traits": [
+              "6击破",
+              "2仙舟舰队",
+              "2星间旅人",
+              "2小小巨人",
+              "2梦境交织",
+              "2连击",
+              "1少女乐队"
+            ]
+          },
+          "data": {
+            "id": "6b0ae60806e303699664d758",
+            "title": "【6击破2仙舟舰队】神秘炮仗女",
+            "use_count": 0,
+            "likes": 9,
+            "favour": 18,
+            "recent_favour": 0,
+            "support_hard": true,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "6级搜牌"
+            ],
+            "environments": [
+              "二手市场",
+              "蓝钻贵族",
+              "击破邀请"
+            ],
+            "core_idea": "绝对的数值，由此而生的孤独，教会你伤害的是（没有击破星辉也没关系，影响不是很大）。前期建议还是要凑出二星白露不然很容易死，中期较爽，后期如果没有好的主角光环可能比较乏力",
+            "description": "绝对的数值，由此而生的孤独，教会你伤害的是（没有击破星辉也没关系，影响不是很大）。前期建议还是要凑出二星白露不然很容易死，中期较爽，后期如果没有好的主角光环可能比较乏力",
+            "carries": [
+              "桂乃芬"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "桂乃芬",
+                  "cost": 1,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "碎星斩舰刀",
+                    "击破星徽",
+                    "光速螺旋桨"
+                  ],
+                  "equipment2": [
+                    "高周波电锯",
+                    "火力风暴潮",
+                    "高周波电锯"
+                  ],
+                  "spotlights": [
+                    "狂热连胜",
+                    "刀具收藏家",
+                    "灵魂打击者"
+                  ]
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "蓄能帆",
+                    "胜利之旗"
+                  ],
+                  "equipment2": [
+                    "武器大师"
+                  ],
+                  "spotlights": [
+                    "刷新视界",
+                    "战场学者",
+                    "刷新视界·进阶"
+                  ]
+                },
+                {
+                  "name": "星期日",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "很硬的甲",
+                    "绝对热量",
+                    "胜利之旗"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "雪衣",
+                  "cost": 5,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": [
+                    "脆弱杀手",
+                    "毒药专家",
+                    "飞速进场"
+                  ]
+                }
+              ],
+              "back": [
+                {
+                  "name": "刻律德菈",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "电磁弹射器"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "乱破",
+                  "cost": 3,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "行星钻地弹",
+                    "闪光手榴弹",
+                    "流星飞翼"
+                  ],
+                  "equipment2": [
+                    "很硬的甲",
+                    "生命之环"
+                  ],
+                  "spotlights": []
+                },
+                {
+                  "name": "风堇",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "生命之环",
+                    "绝对热量"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "忘归人",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "波提欧",
+                  "cost": 1,
+                  "star": 1,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "击破",
+                "count": 6,
+                "layer": 6
+              },
+              {
+                "name": "仙舟舰队",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星间旅人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "小小巨人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "梦境交织",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "连击",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "少女乐队",
+                "count": 1,
+                "layer": 1
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "折叠小刀",
+                "幸运星",
+                "以太钻头",
+                "轮滑鞋",
+                "量产型装甲"
+              ],
+              "compose": [
+                "击破星徽",
+                "碎星斩舰刀",
+                "光速螺旋桨"
+              ]
+            },
+            "recommended_augments": [
+              "临时工合约",
+              "定期福利",
+              "采购专员•金",
+              "概率事件",
+              "及时雨",
+              "打捞人才库+"
+            ],
+            "augments": {
+              "first": [
+                "临时工合约",
+                "定期福利",
+                "采购专员•金"
+              ],
+              "second": [
+                "概率事件",
+                "及时雨",
+                "打捞人才库+"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "瓦尔特",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "星期日",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "白露",
+                    "cost": 2,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 3,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "星期日",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "刻律德菈",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "三月七",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "开拓银轨",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "连击",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 1,
+                  "layer": 1
+                }
+              ],
+              "middle": [
+                {
+                  "name": "星间旅人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "开拓银轨",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "小小巨人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "连击",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "击破",
+                  "count": 2,
+                  "layer": 2
+                }
+              ]
+            },
+            "share_code": "MI4lt8vUI5vMhfLv2V+e6P5YVsTch67ihoIkaygOlmo=",
+            "emblem": true,
+            "emblems": [
+              "击破星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-11-28",
+            "edited": "2026-11-28",
+            "author": "快乐DR"
+          }
+        },
+        {
+          "id": "6b03038f5bad9db1042e633f",
+          "name": "【1巡海游侠7追击】桂乃芬带你玩击破轻松打穿全场",
+          "sort": -1.9e-08,
+          "search": "【1巡海游侠7追击】桂乃芬带你玩击破轻松打穿全场 桂乃芬 不死途 追击 仙舟舰队 星间旅人 开拓银轨 击破 巡海游侠 少女乐队 开局争取拿桂乃芬升2星，能上3星就上，一定要拿追击星辉，不要拿击破，后面先拿虫洞钻头，在碎星刀，没有桂乃芬拿飞霄用\n总体保追击，桂乃芬三星后，适当选拉条的，桂乃芬自身速度不够，需要至少两个拉条拉上去\n另外，砂金在后期盾量是不够的，最好需要和奶妈搭配使用",
+          "summary": {
+            "use_count": 0,
+            "favour": 19,
+            "support_hard": true,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "速升8级"
+            ],
+            "carries": [
+              "桂乃芬",
+              "不死途"
+            ],
+            "author": "g5678",
+            "published": "2026-11-22",
+            "key_traits": [
+              "7追击",
+              "2仙舟舰队",
+              "2星间旅人",
+              "2开拓银轨",
+              "2击破",
+              "1巡海游侠",
+              "1少女乐队"
+            ]
+          },
+          "data": {
+            "id": "6b03038f5bad9db1042e633f",
+            "title": "【1巡海游侠7追击】桂乃芬带你玩击破轻松打穿全场",
+            "use_count": 0,
+            "likes": 14,
+            "favour": 19,
+            "recent_favour": 0,
+            "support_hard": true,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "速升8级"
+            ],
+            "environments": [
+              "增发货币",
+              "彩虹时代",
+              "命运礼物"
+            ],
+            "core_idea": "开局争取拿桂乃芬升2星，能上3星就上，一定要拿追击星辉，不要拿击破，后面先拿虫洞钻头，在碎星刀，没有桂乃芬拿飞霄用\n总体保追击，桂乃芬三星后，适当选拉条的，桂乃芬自身速度不够，需要至少两个拉条拉上去\n另外，砂金在后期盾量是不够的，最好需要和奶妈搭配使用",
+            "description": "开局争取拿桂乃芬升2星，能上3星就上，一定要拿追击星辉，不要拿击破，后面先拿虫洞钻头，在碎星刀，没有桂乃芬拿飞霄用\n总体保追击，桂乃芬三星后，适当选拉条的，桂乃芬自身速度不够，需要至少两个拉条拉上去\n另外，砂金在后期盾量是不够的，最好需要和奶妈搭配使用",
+            "carries": [
+              "桂乃芬",
+              "不死途"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "桂乃芬",
+                  "cost": 1,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "追击星徽",
+                    "虫洞掘进钻头",
+                    "碎星斩舰刀"
+                  ],
+                  "equipment2": [
+                    "火力风暴潮",
+                    "火力风暴潮",
+                    "杀红眼"
+                  ],
+                  "spotlights": [
+                    "一瞬提拔"
+                  ]
+                },
+                {
+                  "name": "波提欧",
+                  "cost": 1,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [
+                    "虫洞掘进钻头",
+                    "斩首行动",
+                    "武器大师"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "知更鸟",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "闪光手榴弹",
+                    "未唱名面具",
+                    "蓄能帆"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "砂金",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "反重力皮靴",
+                    "反重力皮靴",
+                    "光能盾牌"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "三月七",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [
+                    "仙舟舰队星徽"
+                  ],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "托帕&账账",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "开拓者",
+                  "cost": 3,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "缇宝",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "不死途",
+                  "cost": 5,
+                  "star": 1,
+                  "carry": true,
+                  "equipment": [
+                    "反重力皮靴"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "五冕之王"
+                  ]
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "追击",
+                "count": 7,
+                "layer": 7
+              },
+              {
+                "name": "仙舟舰队",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星间旅人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "开拓银轨",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "击破",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "巡海游侠",
+                "count": 1,
+                "layer": 1
+              },
+              {
+                "name": "少女乐队",
+                "count": 1,
+                "layer": 1
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "以太钻头",
+                "轮滑鞋",
+                "折叠小刀",
+                "和平手枪",
+                "量产型装甲"
+              ],
+              "compose": [
+                "虫洞掘进钻头",
+                "反重力皮靴",
+                "碎星斩舰刀"
+              ]
+            },
+            "recommended_augments": [
+              "彩虹矿",
+              "小复制+",
+              "二费援军",
+              "爆晶矿•彩",
+              "小复制",
+              "经验到账"
+            ],
+            "augments": {
+              "first": [
+                "彩虹矿",
+                "小复制+",
+                "二费援军"
+              ],
+              "second": [
+                "爆晶矿•彩",
+                "小复制",
+                "经验到账"
+              ]
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "知更鸟",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "真珠",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "三月七",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "知更鸟",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "星期日",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "托帕&账账",
+                    "cost": 1,
+                    "star": 2,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "缇宝",
+                    "cost": 4,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "星间旅人",
+                  "count": 1,
+                  "layer": 1
+                },
+                {
+                  "name": "少女乐队",
+                  "count": 1,
+                  "layer": 1
+                }
+              ],
+              "middle": [
+                {
+                  "name": "追击",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "击破",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 1,
+                  "layer": 1
+                },
+                {
+                  "name": "少女乐队",
+                  "count": 1,
+                  "layer": 1
+                }
+              ]
+            },
+            "share_code": "STa7mW62oazbawjQXj2LUyaM23+pGf7X8J12fJMMuG8=",
+            "emblem": true,
+            "emblems": [
+              "仙舟舰队星徽",
+              "追击星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-11-22",
+            "edited": "2026-11-22",
+            "author": "g5678"
+          }
+        },
+        {
+          "id": "6b15683306e303699664d9c9",
+          "name": "【5梦境交织4击破】甘泽成谣雨成诗老师的梦境流萤",
+          "sort": -1.9e-08,
+          "search": "【5梦境交织4击破】甘泽成谣雨成诗老师的梦境流萤 流萤 梦境交织 击破 星间旅人 星核猎手 前期用自己常用的阵容带梦境转或者dot仙舟过渡，奖励关一定要只带波提欧和忘归人放在前排，让波提欧叠优势口。中期卡在7级优先找大丽花三星，顺便三星流萤，三星大丽花的提升很重要（7人口时候有千冶刃，千冶刃换掉黑天鹅，开出来二猎手给的装备直接给流萤用）。9级上一张雪衣充当生存位，第二个转职优先仙舟转，第三个转职梦境转给缇宝替换长夜月。",
+          "summary": {
+            "use_count": 0,
+            "favour": 19,
+            "support_hard": false,
+            "emblem": true,
+            "sub_expired": false,
+            "version": "4.7",
+            "tempo": [
+              "7级搜牌"
+            ],
+            "carries": [
+              "流萤"
+            ],
+            "author": "忘忧丶苹果酒",
+            "published": "2026-12-06",
+            "key_traits": [
+              "5梦境交织",
+              "4击破",
+              "2星间旅人",
+              "2星核猎手"
+            ]
+          },
+          "data": {
+            "id": "6b15683306e303699664d9c9",
+            "title": "【5梦境交织4击破】甘泽成谣雨成诗老师的梦境流萤",
+            "use_count": 0,
+            "likes": 11,
+            "favour": 19,
+            "recent_favour": 0,
+            "support_hard": false,
+            "level": "LineupLevelAdvanced",
+            "tempo_labels": [
+              "7级搜牌"
+            ],
+            "environments": [
+              "红钻贵族",
+              "梦境交织邀请",
+              "劳务派遣合同"
+            ],
+            "core_idea": "前期用自己常用的阵容带梦境转或者dot仙舟过渡，奖励关一定要只带波提欧和忘归人放在前排，让波提欧叠优势口。中期卡在7级优先找大丽花三星，顺便三星流萤，三星大丽花的提升很重要（7人口时候有千冶刃，千冶刃换掉黑天鹅，开出来二猎手给的装备直接给流萤用）。9级上一张雪衣充当生存位，第二个转职优先仙舟转，第三个转职梦境转给缇宝替换长夜月。",
+            "description": "前期用自己常用的阵容带梦境转或者dot仙舟过渡，奖励关一定要只带波提欧和忘归人放在前排，让波提欧叠优势口。中期卡在7级优先找大丽花三星，顺便三星流萤，三星大丽花的提升很重要（7人口时候有千冶刃，千冶刃换掉黑天鹅，开出来二猎手给的装备直接给流萤用）。9级上一张雪衣充当生存位，第二个转职优先仙舟转，第三个转职梦境转给缇宝替换长夜月。",
+            "carries": [
+              "流萤"
+            ],
+            "final_board": {
+              "front": [
+                {
+                  "name": "流萤",
+                  "cost": 2,
+                  "star": 3,
+                  "carry": true,
+                  "equipment": [
+                    "梦境交织星徽",
+                    "虫洞掘进钻头",
+                    "斩首行动"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "伤痕击破者",
+                    "灵魂打击者",
+                    "双数跃迁"
+                  ]
+                },
+                {
+                  "name": "花火",
+                  "cost": 2,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "波提欧",
+                  "cost": 1,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "忘归人",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ],
+              "back": [
+                {
+                  "name": "长夜月",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "黑天鹅",
+                  "cost": 1,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                },
+                {
+                  "name": "大丽花",
+                  "cost": 3,
+                  "star": 3,
+                  "carry": false,
+                  "equipment": [
+                    "光速螺旋桨",
+                    "星航履",
+                    "光速螺旋桨"
+                  ],
+                  "equipment2": [],
+                  "spotlights": [
+                    "风眼骑士",
+                    "如履添翼",
+                    "薪火相传"
+                  ]
+                },
+                {
+                  "name": "千冶•刃",
+                  "cost": 4,
+                  "star": 2,
+                  "carry": false,
+                  "equipment": [],
+                  "equipment2": [],
+                  "spotlights": []
+                }
+              ]
+            },
+            "key_traits": [
+              {
+                "name": "梦境交织",
+                "count": 5,
+                "layer": 5
+              },
+              {
+                "name": "击破",
+                "count": 4,
+                "layer": 4
+              },
+              {
+                "name": "星间旅人",
+                "count": 2,
+                "layer": 2
+              },
+              {
+                "name": "星核猎手",
+                "count": 2,
+                "layer": 2
+              }
+            ],
+            "equip_order": {
+              "basic": [
+                "以太钻头",
+                "轮滑鞋",
+                "红钻"
+              ],
+              "compose": []
+            },
+            "recommended_augments": [
+              "梦境交织星徽",
+              "仙舟舰队星徽",
+              "公司军火更新•银"
+            ],
+            "augments": {
+              "first": [
+                "梦境交织星徽",
+                "仙舟舰队星徽",
+                "公司军火更新•银"
+              ],
+              "second": []
+            },
+            "example_boards": {
+              "early": {
+                "front": [
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "桂乃芬",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "海瑟音",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "椒丘",
+                    "cost": 3,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              },
+              "middle": {
+                "front": [
+                  {
+                    "name": "流萤",
+                    "cost": 2,
+                    "star": 3,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "波提欧",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "长夜月",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "花火",
+                    "cost": 2,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ],
+                "back": [
+                  {
+                    "name": "大丽花",
+                    "cost": 3,
+                    "star": 3,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "忘归人",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  },
+                  {
+                    "name": "黑天鹅",
+                    "cost": 1,
+                    "star": 1,
+                    "carry": false,
+                    "equipment": [],
+                    "equipment2": [],
+                    "spotlights": []
+                  }
+                ]
+              }
+            },
+            "stage_traits": {
+              "early": [
+                {
+                  "name": "持续伤害",
+                  "count": 3,
+                  "layer": 3
+                },
+                {
+                  "name": "仙舟舰队",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 2,
+                  "layer": 2
+                },
+                {
+                  "name": "击破",
+                  "count": 2,
+                  "layer": 2
+                }
+              ],
+              "middle": [
+                {
+                  "name": "梦境交织",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "击破",
+                  "count": 4,
+                  "layer": 4
+                },
+                {
+                  "name": "星间旅人",
+                  "count": 2,
+                  "layer": 2
+                }
+              ]
+            },
+            "share_code": "iYoOP8N65Evy19voGHM/p4T5NWM+6Ieo3X33Pj3uUsg=",
+            "emblem": true,
+            "emblems": [
+              "梦境交织星徽"
+            ],
+            "season_id": "2",
+            "sub_season_id": "1",
+            "game_version": "4.7",
+            "expired": false,
+            "sub_expired": false,
+            "expired_items": [],
+            "published": "2026-12-06",
+            "edited": "2026-12-06",
+            "author": "忘忧丶苹果酒"
+          }
+        }
+      ]
+    }
+  }
+}

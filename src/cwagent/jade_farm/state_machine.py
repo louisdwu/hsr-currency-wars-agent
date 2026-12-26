@@ -55,6 +55,7 @@ SPOTLIGHT_REFRESH_LEFT = (0.245, 0.714)
 SPOTLIGHT_REFRESH_RIGHT = (0.806, 0.716)
 SPOTLIGHT_CENTER_DROP = (0.500, 0.407)
 SPOTLIGHT_CONFIRM = (0.504, 0.882)
+SPOTLIGHT_RETURN_PREPARE = (0.922, 0.060)
 SPOTLIGHT_FRONT_COORDS = (
     (0.417, 0.574), (0.474, 0.574), (0.528, 0.574), (0.583, 0.574),
 )
@@ -116,7 +117,10 @@ class MachineContext:
     jade_3star_done: bool = False
     sync: RefreshSyncTracker = field(default_factory=lambda: RefreshSyncTracker(5, 2))
     pending_refresh_ctx: dict[str, bool] | None = None
+    pending_strategy_pick: str = ""
+    pending_social_pick: bool = False
     spotlight_rerolls_used: int = 0
+    spotlight_deploy_retries: int = 0
     restarts_used: int = 0
     want_restart: bool = False
     restart_reason: str = ""
@@ -135,7 +139,10 @@ class MachineContext:
         self.jade_3star_done = False
         self.sync = RefreshSyncTracker(5, 2)
         self.pending_refresh_ctx = None
+        self.pending_strategy_pick = ""
+        self.pending_social_pick = False
         self.spotlight_rerolls_used = 0
+        self.spotlight_deploy_retries = 0
         self.restarts_used = restarts
         self.want_restart = False
         self.restart_reason = ""
@@ -221,6 +228,25 @@ class JadeFarmStateMachine:
             return {"actions": [{"type": "click", "x": ABANDON_POINT[0], "y": ABANDON_POINT[1], "reason": f"放弃旧局重开：{reason}"}]}
         return {"actions": [{"type": "key", "key": "esc", "reason": f"打开中断菜单放弃并结算重开：{reason}"}]}
 
+    def _return_spotlight_to_restart(self, reason: str) -> dict[str, Any]:
+        """在主角光环界面标记重开并返回备战，由备战界面按 Esc 干净放弃。"""
+        if not self.cfg.auto_restart:
+            return self._pause(f"未达成光环条件（{reason}），当前 auto_restart=False，已暂停待人工处理")
+        if self.ctx.restarts_used >= self.cfg.max_restarts:
+            return self._pause(f"已达最大自动重开次数 ({self.cfg.max_restarts})：{reason}")
+        self.ctx.want_restart = True
+        self.ctx.restart_reason = reason
+        return {
+            "actions": [
+                {
+                    "type": "click",
+                    "x": SPOTLIGHT_RETURN_PREPARE[0],
+                    "y": SPOTLIGHT_RETURN_PREPARE[1],
+                    "reason": f"返回备战后放弃重开：{reason}",
+                }
+            ]
+        }
+
     def _sync_facts(self, view: GameView) -> None:
         # 新局检测：节点回到 1-1 或从结算/首页进入
         if view.node == "1-1" and self.ctx.last_node and self.ctx.last_node != "1-1":
@@ -228,27 +254,41 @@ class JadeFarmStateMachine:
         if view.node:
             self.ctx.last_node = view.node
 
-        # 消费上一次真实发出的 refresh 结果
+        # 消费上一次真实发出的 refresh 结果（仅匹配刷新失败语义，避免误伤无关文案）
         if self.ctx.pending_refresh_ctx is not None:
             p = self.ctx.pending_refresh_ctx
             self.ctx.pending_refresh_ctx = None
             lt = view.last_tool_text or ""
-            failed = any(bad in lt for bad in ("失败", "金币不足", "无法", "没有刷新", "未生效", "灰色的"))
+            failed = any(
+                bad in lt
+                for bad in (
+                    "刷新失败",
+                    "金币不足",
+                    "没有刷新",
+                    "没有生效",
+                    "未生效",
+                    "刷新按钮",
+                    "按钮现在是灰色的",
+                    "该状态下不可使用",
+                )
+            )
             if not failed:
                 self.ctx.sync.record_refresh(
                     water_bird_on_board=p["water_bird_on_board"],
                     has_five_cost_anchor=p["has_five_cost_anchor"],
                 )
 
-        # 同步采购专员与水鸟社交光环状态
+        # 同步采购专员与水鸟社交光环状态（只采信真实感知到的整局事实）
         has_sp, period = view.has_specialist(allow_gold=self.cfg.accept_gold_specialist)
         if has_sp and not self.ctx.specialist_acquired:
             self.ctx.specialist_acquired = True
             self.ctx.specialist_period = period
+            self.ctx.pending_strategy_pick = ""
             self.ctx.sync = RefreshSyncTracker(specialist_period=period, social_period=2)
 
         if view.has_social_on_water_bird():
             self.ctx.social_acquired = True
+            self.ctx.pending_social_pick = False
 
         if view.max_stars_of(lambda u: is_jade(u.name)) >= self.cfg.target_jade_stars:
             self.ctx.jade_3star_done = True
@@ -298,9 +338,11 @@ class JadeFarmStateMachine:
 
     def _update_phase(self, view: GameView) -> JadePhase:
         if self.ctx.jade_3star_done:
-            if self.cfg.enable_16_traits and (view.gold is not None and view.gold >= 150 or len(
-                [u for u in view.all_units() if norm_name(u.name) in {norm_name(n) for n in ASTROPOLIS_ROLES} and u.stars >= 3]
-            ) >= 6):
+            astro_3_count = len([
+                u for u in view.all_units()
+                if norm_name(u.name) in {norm_name(n) for n in ASTROPOLIS_ROLES} and u.stars >= 3
+            ])
+            if self.cfg.enable_16_traits and (astro_3_count >= 6 or (view.gold is not None and view.gold >= 300)):
                 self.ctx.phase = JadePhase.SIXTEEN_TRAITS
             else:
                 self.ctx.phase = JadePhase.MONEY_LOOP
@@ -315,10 +357,7 @@ class JadeFarmStateMachine:
             return self.ctx.phase
 
         if self.ctx.specialist_acquired and not self.ctx.social_acquired:
-            if self._find_water_bird(view) is not None:
-                self.ctx.phase = JadePhase.FIND_WATER_BIRD_SPOTLIGHT
-            else:
-                self.ctx.phase = JadePhase.TRANSITION
+            self.ctx.phase = JadePhase.FIND_WATER_BIRD_SPOTLIGHT
             return self.ctx.phase
 
         # 还没拿到采购专员（choice 界面若暂缺 node，沿用 last_node 避免阶段倒退回 reroll_start）
@@ -411,13 +450,28 @@ class JadeFarmStateMachine:
     def _handle_strategy_choice(self, view: GameView) -> dict[str, Any]:
         if not view.choices:
             return self._pause("投资策略界面未识别到可选卡片，已暂停")
+        if self.ctx.want_restart:
+            return self._enter_choice_to_restart(view, self.ctx.restart_reason or "已标记重开")
+
+        has_specialist = any(
+            is_specialist_augment(f"{c.title} {c.desc}", allow_gold=self.cfg.accept_gold_specialist)[0]
+            for c in view.choices
+        )
+        # 尚未拿到采购专员时，首次投资策略未出采购专员则立刻重开
+        if (
+            not self.ctx.specialist_acquired
+            and not has_specialist
+            and self.cfg.restart_on_first_strategy_miss
+            and self.cfg.auto_restart
+        ):
+            return self._enter_choice_to_restart(view, "首次投资策略未出采购专员")
+
         scored = sorted(view.choices, key=self._score_strategy, reverse=True)
         best = scored[0]
-        ok_sp, period = is_specialist_augment(f"{best.title} {best.desc}", allow_gold=self.cfg.accept_gold_specialist)
+        ok_sp, _period = is_specialist_augment(f"{best.title} {best.desc}", allow_gold=self.cfg.accept_gold_specialist)
         if ok_sp:
-            self.ctx.specialist_acquired = True
-            self.ctx.specialist_period = period
-            self.ctx.sync = RefreshSyncTracker(specialist_period=period, social_period=2)
+            # 不做乐观写入，等待 _sync_facts 从实际整局已知事实确认
+            self.ctx.pending_strategy_pick = best.title
         if best.mark is not None:
             return {
                 "actions": [
@@ -433,12 +487,37 @@ class JadeFarmStateMachine:
         }
 
     def _handle_spotlight_choice(self, view: GameView) -> dict[str, Any]:
-        # 优先在左右光环卡里找社交达人 / 社交大师
+        if self.ctx.want_restart:
+            return self._return_spotlight_to_restart(self.ctx.restart_reason or "已标记重开")
+
         wb = self._find_water_bird(view)
         if wb is None:
-            # 没有水鸟时不盲目把社交光环给同谐鸟知更鸟！
+            # 没有水鸟时不盲目把社交光环给同谐鸟知更鸟；按配置立刻重开或暂停
+            if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
+                return self._return_spotlight_to_restart("主角光环阶段缺少知更鸟•晴歌")
             return self._pause(f"主角光环界面未找到 {WATER_BIRD}（切勿误选同谐鸟「知更鸟」），请人工确认")
 
+        if wb.zone == "bench":
+            if self.ctx.spotlight_deploy_retries < self.cfg.max_spotlight_deploy_retries:
+                self.ctx.spotlight_deploy_retries += 1
+                return {
+                    "actions": [
+                        {
+                            "type": "click",
+                            "x": SPOTLIGHT_RETURN_PREPARE[0],
+                            "y": SPOTLIGHT_RETURN_PREPARE[1],
+                            "reason": (
+                                f"{WATER_BIRD} 在备战席[{wb.index}]，返回备战界面上场"
+                                f"（第 {self.ctx.spotlight_deploy_retries}/{self.cfg.max_spotlight_deploy_retries} 次）"
+                            ),
+                        }
+                    ]
+                }
+            if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
+                return self._return_spotlight_to_restart(f"{WATER_BIRD} 多次尝试上场失败")
+            return self._pause(f"{WATER_BIRD} 仍在备战席[{wb.index}]，已达最大返回部署次数，已暂停")
+
+        # 优先在左右光环卡里找社交达人 / 社交大师
         has_social_card = False
         chosen_xy = SPOTLIGHT_CARD_LEFT
         for i, c in enumerate(view.choices[:2]):
@@ -454,6 +533,8 @@ class JadeFarmStateMachine:
                     self.ctx.spotlight_rerolls_used += 1
                     rf_xy = SPOTLIGHT_REFRESH_LEFT if (self.ctx.spotlight_rerolls_used % 2 == 1) else SPOTLIGHT_REFRESH_RIGHT
                     return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used})"}]}
+            if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
+                return self._return_spotlight_to_restart("光环卡未刷出社交达人/社交大师")
             return self._pause(f"光环卡未刷出社交达人/社交大师（已刷 {self.ctx.spotlight_rerolls_used} 次），请人工选择或等二位面重选")
 
         # 确定水鸟在光环选择界面缩略图里的坐标
@@ -464,9 +545,12 @@ class JadeFarmStateMachine:
             wb_xy = SPOTLIGHT_BACK_COORDS[wb.index - 1]
 
         if wb_xy is None:
+            if self.ctx.restart_on_spotlight_miss and self.cfg.auto_restart:
+                return self._return_spotlight_to_restart(f"{WATER_BIRD} 位置异常（{wb.zone}[{wb.index}]）")
             return self._pause(f"{WATER_BIRD} 当前不在前/后台缩略图位置（{wb.zone}[{wb.index}]），请先上场再选主角光环")
 
-        self.ctx.social_acquired = True
+        # 不做乐观写入，等待 _sync_facts 从 view.has_social_on_water_bird() 确认
+        self.ctx.pending_social_pick = True
         return {
             "actions": [
                 {"type": "click", "x": chosen_xy[0], "y": chosen_xy[1], "reason": "选中社交达人/社交大师光环卡"},
@@ -501,9 +585,24 @@ class JadeFarmStateMachine:
         scored: list[tuple[int, int]] = []
         wb_owned = self._find_water_bird(view) is not None
         anchor_owned = self._find_five_cost_anchor(view) is not None
+        board_full = (
+            view.pop_cur is not None
+            and view.pop_cap is not None
+            and view.pop_cur >= view.pop_cap
+        )
+        board_non_core = sum(
+            1 for u in view.board_units()
+            if not u.fixed
+            and not is_jade(u.name)
+            and not is_water_bird(u.name)
+            and not is_five_cost_role(u.name, u.cost)
+        )
 
         for s in view.shop:
-            if s.empty or not s.name or s.slot in failed_slots:
+            if s.empty or not s.name:
+                continue
+            # 翡翠槽位永不加入 failed_slots 跳过
+            if s.slot in failed_slots and not is_jade(s.name):
                 continue
             eff_cost = self._estimate_shop_cost(s)
             if view.gold is not None and eff_cost > view.gold:
@@ -514,6 +613,7 @@ class JadeFarmStateMachine:
                 score = 10000
             # 坚决避免买错同谐鸟
             elif is_harmony_bird(s.name) and phase in (
+                JadePhase.REROLL_START,
                 JadePhase.TRANSITION,
                 JadePhase.FIND_WATER_BIRD_SPOTLIGHT,
                 JadePhase.SURVIVE_FOR_5_COST,
@@ -526,7 +626,7 @@ class JadeFarmStateMachine:
             # 首个 5 费锚点角色
             elif is_five_cost_role(s.name, s.cost) and not anchor_owned:
                 score = 4500
-            elif phase == JadePhase.MONEY_LOOP:
+            elif phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
                 if is_aha(s.name):
                     score = 3500
                 elif s.stars >= 2 and s.cost is not None and s.cost <= 2:
@@ -538,22 +638,15 @@ class JadeFarmStateMachine:
                     score = 1000
             elif phase in (JadePhase.REROLL_START, JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT, JadePhase.SURVIVE_FOR_5_COST):
                 n = norm_name(s.name)
-                board_full = (
-                    view.pop_cur is not None
-                    and view.pop_cap is not None
-                    and view.pop_cur >= view.pop_cap
-                )
-                on_board_equiv = sum(
-                    9 if u.stars >= 3 else (3 if u.stars == 2 else 1)
-                    for u in view.board_units()
-                    if norm_name(u.name) == n
-                )
                 total_equiv = view.count_copies_equiv(lambda u: norm_name(u.name) == n)
                 if n == norm_name(self.cfg.transition_carry):
-                    # 过渡主 C 升到 2 星即可停买攒钱吃利息（不盲追 3 星）
-                    if view.max_stars_of(lambda u: norm_name(u.name) == n) < 2:
+                    # 过渡主 C 升到 2 星即停买；满人口时仅在金币健康或能直接合 2 星时买
+                    if view.max_stars_of(lambda u: norm_name(u.name) == n) < 2 and (
+                        not board_full or view.gold is None or view.gold >= 10 or total_equiv % 3 == 2
+                    ):
                         score = 900
-                elif not board_full or (on_board_equiv > 0 and total_equiv % 3 == 2):
+                elif not board_full and board_non_core < 2:
+                    # 场上非核心不足 2 个且未满人口时才少量补过渡/保命卡，避免反复买卖亏经济
                     if any(n == norm_name(t) for t in TRANSITION_PREFERRED):
                         score = 450
                     elif s.name in SUSTAIN_ROLES:
@@ -572,48 +665,144 @@ class JadeFarmStateMachine:
                 return u.index
         return None
 
+    def _sell_cands_for_jade(self, view: GameView, *, prefer_high_cost: bool) -> list[UnitSlot]:
+        """为购买/腾格给翡翠挑选可出售的非核心角色（绝不动翡翠/水鸟/锚点/5费/阿哈/固定/道具）。"""
+        anchor = self._find_five_cost_anchor(view)
+        anchor_name = norm_name(anchor.name) if anchor else ""
+        anchor_idx = self.cfg.anchor_bench_index
+
+        def _eligible(u: UnitSlot) -> bool:
+            if u.fixed or u.is_item or u.empty:
+                return False
+            if u.name in ("", "认不出", "未知"):
+                return False
+            if u.zone == "bench" and u.index == anchor_idx and self.ctx.phase == JadePhase.ROLL_JADE_3STAR:
+                return False
+            if is_jade(u.name) or is_water_bird(u.name) or is_aha(u.name) or is_five_cost_role(u.name, u.cost):
+                return False
+            if anchor_name and norm_name(u.name) == anchor_name:
+                return False
+            return True
+
+        bench_cands = [u for u in view.bench_units() if _eligible(u)]
+        if bench_cands:
+            if prefer_high_cost:
+                bench_cands.sort(key=lambda u: (0 if is_harmony_bird(u.name) else 1, u.stars, -(u.cost or 1), -u.index))
+            else:
+                bench_cands.sort(key=lambda u: (0 if is_harmony_bird(u.name) else 1, u.stars, u.cost or 1, -u.index))
+            return bench_cands
+
+        if not self.cfg.sell_board_clutter_for_jade:
+            return []
+
+        board_cands = [u for u in view.board_units() if _eligible(u)]
+        # 卖场上杂卡时一律优先低星、低费，尽量保战力
+        board_cands.sort(key=lambda u: (0 if is_harmony_bird(u.name) else 1, u.stars, u.cost or 1, -u.index))
+        return board_cands
+
     def _prepare_roll_jade(self, view: GameView) -> dict[str, Any]:
-        """核心阶段：准备 5 费锚点到 bench[1]，保护水鸟与翡翠，按双 buff 对轴刷新。"""
-        actions: list[dict[str, Any]] = []
-
-        # 1) 商店里已有翡翠 → 立即买下！
-        jade_slots = self._buy_priority_for_phase(view, JadePhase.ROLL_JADE_3STAR)
+        """核心阶段：保护并必买翡翠，准备 5 费锚点到 bench[1]，拆分切换与刷新确保对轴追踪准确。"""
+        # 1) 商店里已有翡翠 → 腾格/凑钱/立即买下（绝不刷掉翡翠！）
+        jade_slots = [s for s in view.shop if not s.empty and s.name and is_jade(s.name)] if not self.ctx.jade_3star_done else []
         if jade_slots:
-            for slot in jade_slots:
-                s_obj = next((x for x in view.shop if x.slot == slot), None)
-                if s_obj is not None and is_jade(s_obj.name):
-                    actions.append({"type": "buy", "slot": slot, "reason": "商店刷出核心目标「翡翠」，立即购买"})
-            if actions:
-                return {"actions": actions}
+            lt = view.last_tool_text or ""
+            jade_slots.sort(key=lambda s: (self._estimate_shop_cost(s), s.slot))
+            first_jade = jade_slots[0]
+            first_cost = self._estimate_shop_cost(first_jade)
+            jade_blocked_by_tool = any(
+                bool(re.search(rf"买商店第\s*{js.slot}\s*格[^\n]*买不进", lt))
+                for js in jade_slots
+            )
+            bench_full = bool(view.bench) and len(view.empty_slots("bench")) == 0
+            room_blocked = jade_blocked_by_tool or bench_full
 
-        # 2) 确保 5 费锚点在备战席最左（1 号位）
+            # 1a) 空间不足：优先卖非核心备战席角色，其次（若允许）卖场上非核心杂卡
+            if room_blocked:
+                cands = self._sell_cands_for_jade(view, prefer_high_cost=False)
+                if cands:
+                    victim = cands[0]
+                    return {
+                        "actions": [
+                            {
+                                "type": "sell",
+                                "zone": victim.zone,
+                                "index": victim.index,
+                                "reason": f"商店有「翡翠」，腾出位置出售 {victim.zone}[{victim.index}] {victim.name}",
+                            }
+                        ]
+                    }
+                if jade_blocked_by_tool:
+                    return {"actions": [{"type": "ready", "reason": "商店有「翡翠」但买不进且无非核心可卖，绝不刷新保留现场"}]}
+
+            # 1b) 金币不足：绝不刷新！优先卖非核心备战席（及场上杂卡）凑钱买翡翠
+            if view.gold is not None and first_cost > view.gold:
+                cands = self._sell_cands_for_jade(view, prefer_high_cost=True)
+                if cands:
+                    shortfall = first_cost - view.gold
+                    sells: list[dict[str, Any]] = []
+                    gained = 0
+                    for v in cands:
+                        sells.append({
+                            "type": "sell",
+                            "zone": v.zone,
+                            "index": v.index,
+                            "reason": f"商店有「翡翠」（差 {shortfall} 金），出售 {v.zone}[{v.index}] {v.name} 凑钱",
+                        })
+                        gained += max(1, (v.cost or 1) * (3 if v.stars >= 2 else 1) - (1 if v.stars >= 2 and (v.cost or 1) > 1 else 0))
+                        if gained >= shortfall:
+                            break
+                    return {"actions": sells}
+                return {"actions": [{"type": "ready", "reason": f"商店有「翡翠」（需 {first_cost} 金，当前 {view.gold} 金）且无可卖角色，绝不刷新"}]}
+
+            # 1c) 有钱有空位：立即购买所有可负担的翡翠槽位
+            buy_actions: list[dict[str, Any]] = []
+            rem_gold = view.gold
+            for js in jade_slots:
+                eff_cost = self._estimate_shop_cost(js)
+                if rem_gold is not None:
+                    if eff_cost > rem_gold:
+                        continue
+                    rem_gold -= eff_cost
+                buy_actions.append({"type": "buy", "slot": js.slot, "reason": "商店刷出核心目标「翡翠」，立即购买"})
+            if buy_actions:
+                return {"actions": buy_actions}
+
+        # 2) 确保 5 费锚点在备战席最左（1 号位），避免覆盖固定/道具格
         anchor = self._find_five_cost_anchor(view)
         if anchor is None:
             return {"actions": [{"type": "ready", "reason": "未找到 5 费锚点角色，先出战等待"}]}
 
         anchor_idx = self.cfg.anchor_bench_index
         if not (anchor.zone == "bench" and anchor.index == anchor_idx):
-            actions.append({
-                "type": "move",
-                "zone": anchor.zone,
-                "index": anchor.index,
-                "to_zone": "bench",
-                "to_index": anchor_idx,
-                "reason": f"将 5 费锚点 {anchor.name} 移至备战席 {anchor_idx} 号位以激活采购专员",
-            })
-            return {"actions": actions}
+            target_anchor_slot = next((u for u in view.bench if u.index == anchor_idx), None)
+            if target_anchor_slot is not None and target_anchor_slot.is_item:
+                return self._pause(f"备战席 {anchor_idx} 号位被道具「{target_anchor_slot.name}」占用，请先开启或腾出锚点位")
+            if target_anchor_slot is not None and target_anchor_slot.fixed:
+                return {"actions": [{"type": "ready", "reason": f"备战席 {anchor_idx} 号位为固定占位「{target_anchor_slot.name}」，无法移动 5 费锚点"}]}
+            return {
+                "actions": [
+                    {
+                        "type": "move",
+                        "zone": anchor.zone,
+                        "index": anchor.index,
+                        "to_zone": "bench",
+                        "to_index": anchor_idx,
+                        "reason": f"将 5 费锚点 {anchor.name} 移至备战席 {anchor_idx} 号位以激活采购专员",
+                    }
+                ]
+            }
 
         # 3) 检查是否需要升到 prefer_level_before_roll（默认 6 级不强行升，若配置了 7 级则先买经验）
         if view.level is not None and view.level < self.cfg.prefer_level_before_roll:
             if view.gold is not None and view.gold >= 4 + self.cfg.min_gold_for_roll:
                 return {"actions": [{"type": "buy_exp", "times": 1, "reason": f"升至 {self.cfg.prefer_level_before_roll} 级提高容错"}]}
 
-        # 5) 卖掉备战席无用 1 星杂卡腾格子并补充刷新资金（严禁动 anchor/翡翠/水鸟/5费）
+        # 4) 卖掉备战席无用杂卡腾格子并补充刷新资金（严禁动 anchor/翡翠/水鸟/5费）
         sell_actions = self._plan_sell_useless_bench(view, JadePhase.ROLL_JADE_3STAR)
         if sell_actions:
             return {"actions": sell_actions}
 
-        # 4) 检查金币是否够刷新
+        # 5) 检查金币是否够刷新
         can_refresh = view.free_refreshes > 0 or (
             view.gold is None or view.gold >= max(view.refresh_cost, self.cfg.min_gold_for_roll)
         )
@@ -626,7 +815,7 @@ class JadeFarmStateMachine:
                     return {"actions": [{"type": "move", "zone": "bench", "index": wb.index, "to_zone": "back", "to_index": empty_back[0].index, "reason": "本回合停刷，将知更鸟•晴歌放回场上"}]}
             return {"actions": [{"type": "ready", "reason": "金币不足以继续刷新，出战进入下一回合"}]}
 
-        # 5) 计算双 buff 刷新对轴建议
+        # 6) 计算双 buff 刷新对轴建议（拆分 move 与 refresh：先移水鸟，下一轮读真实位置再刷）
         wb = self._find_water_bird(view)
         wb_on_board = wb is not None and wb.zone in ("front", "back")
         safe_empty_bench = self._safe_bench_empty_slot(view, reserve_anchor=True)
@@ -645,7 +834,6 @@ class JadeFarmStateMachine:
 
         if advice.action == "bench_water_bird_and_refresh" and wb is not None and safe_empty_bench is not None:
             self.ctx.sync.record_toggle()
-            self.ctx.pending_refresh_ctx = {"water_bird_on_board": False, "has_five_cost_anchor": True}
             return {
                 "actions": [
                     {
@@ -655,15 +843,13 @@ class JadeFarmStateMachine:
                         "to_zone": "bench",
                         "to_index": safe_empty_bench,
                         "reason": f"对轴撤下 {WATER_BIRD}（避开 {anchor_idx} 号锚点位）",
-                    },
-                    {"type": "refresh", "reason": advice.reason},
+                    }
                 ]
             }
 
         if advice.action == "deploy_water_bird_and_refresh" and wb is not None and empty_board:
             self.ctx.sync.record_toggle()
             target_slot = empty_board[0]
-            self.ctx.pending_refresh_ctx = {"water_bird_on_board": True, "has_five_cost_anchor": True}
             return {
                 "actions": [
                     {
@@ -673,8 +859,7 @@ class JadeFarmStateMachine:
                         "to_zone": target_slot.zone,
                         "to_index": target_slot.index,
                         "reason": f"周期已对齐，将 {WATER_BIRD} 放回场上吃双 buff",
-                    },
-                    {"type": "refresh", "reason": advice.reason},
+                    }
                 ]
             }
 
@@ -778,10 +963,11 @@ class JadeFarmStateMachine:
         return actions
 
     def _prepare_general(self, view: GameView, phase: JadePhase) -> dict[str, Any]:
-        """过渡 / 等 5 费 / 后半程通用备战决策。"""
-        # 超过指定节点还没有采购专员 → 按开关自动重开
+        """过渡 / 找水鸟 / 等 5 费 / 后半程通用备战决策。"""
+        # 超过指定节点还没有采购专员（且未达成 3 星翡翠）→ 按开关自动重开（兜底）
         if (
             not self.ctx.specialist_acquired
+            and not self.ctx.jade_3star_done
             and self.cfg.auto_restart
             and self.cfg.restart_after_node_without_specialist
             and _node_key(view.node) >= _node_key(self.cfg.restart_after_node_without_specialist)
@@ -812,25 +998,75 @@ class JadeFarmStateMachine:
         if deploy_actions:
             return {"actions": deploy_actions}
 
-        # 3) 及时卖掉备战席无用 1 星杂卡以获取利息 / 腾备战席
+        # 2b) 找主角光环阶段若水鸟仍在备战席且满人口，将其与场上最低优先级非核心卡交换上场
+        if phase == JadePhase.FIND_WATER_BIRD_SPOTLIGHT:
+            wb = self._find_water_bird(view)
+            if wb is not None and wb.zone == "bench":
+                swap_cands = [
+                    u for u in view.board_units()
+                    if not u.fixed
+                    and not is_jade(u.name)
+                    and not is_water_bird(u.name)
+                    and not is_five_cost_role(u.name, u.cost)
+                ]
+                if swap_cands:
+                    swap_cands.sort(key=lambda u: (u.stars, u.cost or 1))
+                    victim = swap_cands[0]
+                    return {
+                        "actions": [
+                            {
+                                "type": "move",
+                                "zone": "bench",
+                                "index": wb.index,
+                                "to_zone": victim.zone,
+                                "to_index": victim.index,
+                                "reason": f"主角光环前将 {WATER_BIRD} 与 {victim.name} 换位上场",
+                            }
+                        ]
+                    }
+
+        # 3) 及时卖掉备战席无用杂卡以获取利息 / 腾备战席 / 供主动搜牌
         sell_actions = self._plan_sell_useless_bench(view, phase)
         if sell_actions:
             return {"actions": sell_actions}
 
-        # 若处于 3 星翡翠后的黑市/16羁绊阶段，优先留给规划器或提醒用户当前进度
+        # 4) 目标导向主动搜牌
+        if self.cfg.enable_active_search:
+            if phase == JadePhase.FIND_WATER_BIRD_SPOTLIGHT and self.ctx.specialist_acquired and self._find_water_bird(view) is None:
+                nk = _node_key(view.node or self.ctx.last_node)
+                near_boss = (view.plane == 1 and nk >= (1, 6)) or view.plane >= 2
+                if near_boss:
+                    # 保留至少 2 金币给主角光环阶段刷社交光环
+                    reserve = 2
+                    can_roll = view.free_refreshes > 0 or (
+                        view.gold is None or view.gold >= max(view.refresh_cost, self.cfg.min_gold_for_roll) + reserve
+                    )
+                    if can_roll:
+                        return {"actions": [{"type": "refresh", "reason": f"[find_water_bird_spotlight] 临近主角光环，主动刷新寻找 {WATER_BIRD}"}]}
+            elif phase == JadePhase.SURVIVE_FOR_5_COST:
+                if view.level is not None and view.level < self.cfg.prefer_level_before_roll:
+                    if view.gold is None or view.gold >= 4 + self.cfg.min_gold_for_roll:
+                        return {"actions": [{"type": "buy_exp", "times": 1, "reason": f"[survive_for_5_cost] 主动升至 {self.cfg.prefer_level_before_roll} 级搜首个 5 费锚点"}]}
+                elif (
+                    (view.level is not None and view.level >= self.cfg.prefer_level_before_roll)
+                    or (view.gold is not None and view.gold >= 30)
+                ):
+                    can_roll = view.free_refreshes > 0 or (
+                        view.gold is None or view.gold >= max(view.refresh_cost, self.cfg.min_gold_for_roll)
+                    )
+                    if can_roll:
+                        return {"actions": [{"type": "refresh", "reason": "[survive_for_5_cost] 主动刷新寻找首个 5 费锚点"}]}
+
+        # 5) 若处于 3 星翡翠后的黑市/16羁绊阶段，输出当前规划提示
         if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
-            if actions:
-                return {"actions": actions}
             plan = self.money_planner.plan(view)
             hint = "；".join(plan.next_actions_hint)
             return {"actions": [{"type": "ready", "reason": f"[{phase.value}] {hint}"}]}
 
-        if actions:
-            return {"actions": actions}
         return {"actions": [{"type": "ready", "reason": f"[{phase.value}] 过渡阶段保血攒钱吃利息"}]}
 
     def _plan_sell_useless_bench(self, view: GameView, phase: JadePhase, *, max_sells: int = 4) -> list[dict[str, Any]]:
-        """及时卖掉备战席上的无用 1 星角色以获取利息/腾格子，严格保护核心卡。"""
+        """及时卖掉备战席上的无用角色（后半程允许卖高星套利卡），严格保护核心卡。"""
         if not self.cfg.auto_sell_for_interest:
             return []
         bench_units = view.bench_units()
@@ -842,16 +1078,21 @@ class JadeFarmStateMachine:
             and view.pop_cap is not None
             and view.pop_cur >= view.pop_cap
         )
-        # 未满人口且不是 D 翡翠阶段时不卖（先留着上场）
-        if not board_full and phase != JadePhase.ROLL_JADE_3STAR:
-            # 例外：同谐鸟知更鸟永远无用，可直接卖
+        ignore_full_board = phase in (
+            JadePhase.ROLL_JADE_3STAR,
+            JadePhase.SURVIVE_FOR_5_COST,
+            JadePhase.MONEY_LOOP,
+            JadePhase.SIXTEEN_TRAITS,
+        )
+        # 未满人口且非主动搜牌/套利阶段时不卖（先留着上场），同谐鸟除外
+        if not board_full and not ignore_full_board:
             if not any(is_harmony_bird(u.name) for u in bench_units):
                 return []
 
         need_gold = (
             view.gold is None
             or view.gold < self.cfg.interest_gold_cap
-            or phase == JadePhase.ROLL_JADE_3STAR
+            or ignore_full_board
             or len(bench_units) >= 6
         )
 
@@ -864,14 +1105,13 @@ class JadeFarmStateMachine:
         astro_names = {norm_name(r) for r in ASTROPOLIS_ROLES}
         elation_names = {norm_name(r) for r in ELATION_ROLES}
         carry_norm = norm_name(self.cfg.transition_carry)
+        in_loop = phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS)
 
         cands: list[UnitSlot] = []
         for u in bench_units:
             if u.index in failed_bench or u.fixed or u.is_item:
                 continue
             if u.name in ("", "认不出", "未知"):
-                continue
-            if u.stars >= 2:
                 continue
             if not self._safe_to_sell(view, u):
                 continue
@@ -886,19 +1126,24 @@ class JadeFarmStateMachine:
                 cands.append(u)
                 continue
 
-            if not board_full and phase != JadePhase.ROLL_JADE_3STAR:
+            if not board_full and not ignore_full_board:
                 continue
             if not need_gold:
                 continue
 
             n = norm_name(u.name)
+            if in_loop:
+                # 后半程保留千星商会与欢愉卡用于凑 3 星；其他高星套利卡允许出售换钱
+                if n in astro_names or n in elation_names:
+                    continue
+                cands.append(u)
+                continue
+
+            if u.stars >= 2:
+                continue
             # 过渡期保留过渡主 C（那刻夏）直到 3 星翡翠达成
             if not self.ctx.jade_3star_done and n == carry_norm:
                 continue
-            # 后半程保留千星商会与欢愉卡用于凑 3 星
-            if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
-                if n in astro_names or n in elation_names:
-                    continue
             # 若场上已有同名低星卡且凑够升 2 星的对子，暂留备战席
             if phase != JadePhase.ROLL_JADE_3STAR:
                 board_same = [bu for bu in view.board_units() if norm_name(bu.name) == n and bu.stars < 2]
@@ -909,14 +1154,19 @@ class JadeFarmStateMachine:
 
         if not cands:
             return []
-        # 优先卖高费杂卡，尽快跨过 10/20/30/40/50 利息档
-        cands.sort(key=lambda u: (-(u.cost or 1), -u.index))
+        # 永远优先卖同谐鸟；过渡期卖低费杂卡；D 翡翠/套利期优先卖高价值卡尽快变现
+        if in_loop:
+            cands.sort(key=lambda u: (0 if is_harmony_bird(u.name) else 1, -(u.stars * (u.cost or 1)), -(u.cost or 1), -u.index))
+        elif phase == JadePhase.ROLL_JADE_3STAR:
+            cands.sort(key=lambda u: (0 if is_harmony_bird(u.name) else 1, -(u.cost or 1), -u.index))
+        else:
+            cands.sort(key=lambda u: (0 if is_harmony_bird(u.name) else 1, u.cost or 1, -u.index))
         return [
             {
                 "type": "sell",
                 "zone": "bench",
                 "index": u.index,
-                "reason": f"出售备战席无用角色 {u.name}（约 +{u.cost or 1} 金）获取利息",
+                "reason": f"出售备战席无用角色 {u.name}（{u.stars}星，约 +{u.cost or 1} 金）获取利息/资金",
             }
             for u in cands[:max_sells]
         ]
@@ -1109,7 +1359,7 @@ class JadeFarmStateMachine:
             if m is not None:
                 return {"actions": [{"type": "click", "mark": m, "reason": "继续当前对局"}]}
         if view.screen == "abandon_confirm":
-            if self.ctx.want_restart or self.cfg.auto_restart:
+            if self.ctx.want_restart and self.cfg.auto_restart:
                 self.ctx.restarts_used += 1
                 self.ctx.reset_run(keep_restarts=True)
                 return {"actions": [{"type": "click", "x": ABANDON_CONFIRM_POINT[0], "y": ABANDON_CONFIRM_POINT[1], "reason": "确认放弃并结算以重新开局"}]}
@@ -1126,16 +1376,6 @@ class JadeFarmStateMachine:
                 if m_cancel is not None:
                     return {"actions": [{"type": "click", "mark": m_cancel, "reason": "已持有社交光环，取消替换"}]}
             return self._pause("出现替换主角光环弹窗，已暂停供人工确认")
-        if view.screen in ("supply", "encounter_choice"):
-            if view.choices:
-                scored = sorted(view.choices, key=self._score_strategy, reverse=True)
-                best = scored[0]
-                if best.mark is not None:
-                    return {"actions": [{"type": "click", "mark": best.mark, "reason": f"选择 {best.title}"}]}
-                return {"actions": [{"type": "click_text", "text": best.title, "reason": f"选择 {best.title}"}]}
-            m_ok = view.mark_of(r"确认|确认选择")
-            if m_ok is not None:
-                return {"actions": [{"type": "click", "mark": m_ok, "reason": "确认补给/遭遇选择"}]}
         return self._pause(f"未识别或未适配界面 `{view.screen or 'unknown'}`，遵循安全原则暂停不乱点")
 
     def _wrap_decision(self, view: GameView, res: dict[str, Any]) -> dict[str, Any]:
@@ -1204,7 +1444,8 @@ class JadeFarmStateMachine:
             res = self._handle_default_click(view)
 
         # 连续同屏同操作熔断，防止无限循环
-        # 忽略易波动的 node（跨 episode 首轮会回显旧节点）和 mark 编号（OCR 抖动）
+        # 忽略易波动的 node（跨 episode 首轮会回显旧节点）、mark 编号（OCR 抖动）和 reason（避免动态计数绕过熔断）
+        actions = [a for a in (res.get("actions") or []) if isinstance(a, dict)]
         norm_actions = [
             (
                 a.get("type"),
@@ -1217,12 +1458,18 @@ class JadeFarmStateMachine:
                 a.get("index"),
                 a.get("to_zone"),
                 a.get("to_index"),
-                a.get("reason"),
             )
-            for a in (res.get("actions") or [])
-            if isinstance(a, dict)
+            for a in actions
         ]
-        sig = f"{view.screen}:{norm_actions}"
+        if (
+            view.screen == "prepare"
+            and len(actions) == 1
+            and actions[0].get("type") == "refresh"
+        ):
+            shop_sig = tuple(s.name for s in view.shop if not s.empty)
+            sig = f"{view.screen}:{norm_actions}:{view.gold}:{shop_sig}"
+        else:
+            sig = f"{view.screen}:{norm_actions}"
         if sig == self.ctx.last_action_sig and view.screen == self.ctx.last_screen:
             self.ctx.screen_streak += 1
         else:
@@ -1244,6 +1491,11 @@ class JadeFarmStateMachine:
             "social_acquired": self.ctx.social_acquired,
             "jade_3star_done": self.ctx.jade_3star_done,
             "restarts_used": self.ctx.restarts_used,
+            "want_restart": self.ctx.want_restart,
+            "restart_reason": self.ctx.restart_reason,
+            "spotlight_deploy_retries": self.ctx.spotlight_deploy_retries,
+            "pending_strategy_pick": self.ctx.pending_strategy_pick,
+            "pending_social_pick": self.ctx.pending_social_pick,
             "sync": self.ctx.sync.snapshot(),
         }
         if view is not None:

@@ -24,6 +24,7 @@ class JadeFarmConfig:
     # 自动重开开关：条件未达成时放弃并结算重开；遇到未识别界面始终暂停不乱点
     auto_restart: bool = True
     max_restarts: int = 50
+    default_difficulty: str = "A6-1"  # 本策略运行默认难度（一律使用 A6-1）
 
     # 开局投资环境偏好：严格模式下仅接受 strict_portals（默认仅彩虹时代可极大提升出采购专员•彩的概率）
     require_preferred_portal: bool = True
@@ -39,7 +40,8 @@ class JadeFarmConfig:
 
     # 投资策略目标
     accept_gold_specialist: bool = False  # True 时也接受「采购专员•金」（每 7 刷触发）
-    restart_after_node_without_specialist: str = "2-2"  # 到该节点仍未拿到采购专员则重开（auto_restart 开启时）
+    restart_on_first_strategy_miss: bool = True  # 首次投资策略未出采购专员时立刻重开
+    restart_after_node_without_specialist: str = "2-2"  # 到该节点仍未拿到采购专员则重开（兜底，auto_restart 开启时）
 
     # 开局禁用条件（仅在 auto_restart 开启时触发重开）
     banned_companions: tuple[str, ...] = ("绷带猫",)
@@ -48,6 +50,12 @@ class JadeFarmConfig:
     # 过渡与主角光环
     transition_carry: str = "那刻夏"
     max_spotlight_rerolls_plane1: int = 10  # 1 位面光环刷新上限，避免刷光本金
+    restart_on_spotlight_miss: bool = True  # 主角光环缺水鸟或刷光预算未出社交光环时立刻重开
+    max_spotlight_deploy_retries: int = 2  # 光环界面发现水鸟在备战席时，返回备战上场的最大次数
+
+    # 主动搜牌与翡翠保护
+    enable_active_search: bool = True  # 寻找水鸟（临近首领）与等首个 5 费时主动升级/刷新
+    sell_board_clutter_for_jade: bool = True  # 商店出翡翠且备战席/金币不足时允许卖场上非核心角色
 
     # D 三星翡翠
     min_level_for_jade_roll: int = 6  # 视频演示 6 级即可靠双 buff 保底出翡翠；升 7 更稳

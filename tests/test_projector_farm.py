@@ -130,6 +130,38 @@ class ProjectorFarmParsingAndBasicTests(unittest.TestCase):
         self.assertEqual(ta["actions"][0]["type"], "pause")
         self.assertIn("禁止卖人", ta["actions"][0]["reason"])
 
+    def test_battle_entry_is_hard_blocked(self) -> None:
+        from unittest import mock
+
+        # ready 动作被拦截
+        sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        with mock.patch.object(
+            sm, "_decide_prepare",
+            return_value={"actions": [{"type": "ready", "reason": "测试出战"}]},
+        ):
+            _, ta = sm.decide(view(prep_msg(gold=20, items=0)))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertIn("禁止进入战斗", ta["actions"][0]["reason"])
+
+        # 点击「出战」标号/文字的兜底动作也被拦截
+        sm2 = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        with mock.patch.object(
+            sm2, "_decide_prepare",
+            return_value={"actions": [{"type": "click", "mark": 1, "reason": "测试"}]},
+        ):
+            _, ta2 = sm2.decide(view(prep_msg(gold=20, items=0, marks="1=出战;2=商店")))
+        self.assertEqual(ta2["actions"][0]["type"], "pause")
+        self.assertIn("禁止进入战斗", ta2["actions"][0]["reason"])
+
+        sm3 = ProjectorFarmStateMachine(ProjectorFarmConfig())
+        with mock.patch.object(
+            sm3, "_decide_prepare",
+            return_value={"actions": [{"type": "click_text", "text": "出战", "reason": "测试"}]},
+        ):
+            _, ta3 = sm3.decide(view(prep_msg(gold=20, items=0)))
+        self.assertEqual(ta3["actions"][0]["type"], "pause")
+        self.assertIn("禁止进入战斗", ta3["actions"][0]["reason"])
+
     def test_drag_auto_sold_copy_gives_gold_without_bench_change(self) -> None:
         sm = ProjectorFarmStateMachine(ProjectorFarmConfig())
         _, ta = sm.decide(view(prep_msg(gold=20, items=3)))

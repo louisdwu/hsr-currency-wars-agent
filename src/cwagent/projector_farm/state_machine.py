@@ -550,12 +550,29 @@ class ProjectorFarmStateMachine:
             res = self._pause(f"投影仪刷钱模式遇到未适配界面 `{screen}`，已暂停保留现场不乱点")
 
         actions = [a for a in (res.get("actions") or []) if isinstance(a, dict)]
-        # 硬保护：本模式只靠游戏自动卖出阿哈复制体，任何情况下都不允许主动卖人
+        # 硬保护 1：本模式只靠游戏自动卖出阿哈复制体，任何情况下都不允许主动卖人
         if any(a.get("type") == "sell" for a in actions):
             reason = "安全保护：本模式禁止卖人，检测到出售动作已拦截并暂停"
             ctx.stopped = True
             ctx.stop_reason = reason
             return "act", self._wrap_decision(view, self._pause(reason))
+        # 硬保护 2：禁止进入战斗（不发 ready，也不点「出战」按钮/标号）
+        for a in actions:
+            blocked_battle = False
+            typ = a.get("type")
+            if typ == "ready":
+                blocked_battle = True
+            elif typ == "click_text" and str(a.get("text") or "").strip() in ("出战", "开始战斗"):
+                blocked_battle = True
+            elif typ == "click" and a.get("mark") is not None:
+                label = str(view.marks.get(int(a["mark"]), "") or "").strip()
+                if label in ("出战", "开始战斗"):
+                    blocked_battle = True
+            if blocked_battle:
+                reason = "安全保护：本模式禁止进入战斗，检测到出战/ready 动作已拦截并暂停"
+                ctx.stopped = True
+                ctx.stop_reason = reason
+                return "act", self._wrap_decision(view, self._pause(reason))
         if any(a.get("type") == "pause" for a in actions):
             ctx.screen_streak = 0
             if not ctx.stop_reason:

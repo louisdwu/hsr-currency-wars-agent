@@ -21,6 +21,7 @@ class UnitSlot:
     position: str = ""
     empty: bool = True
     is_item: bool = False
+    fixed: bool = False
     x: float | None = None
     y: float | None = None
 
@@ -184,16 +185,17 @@ def _parse_zone_line(zone: str, line: str) -> list[UnitSlot]:
             name = re.sub(r"[()（）].*$", "", rest).strip()
             out.append(UnitSlot(zone=zone, index=idx, name=name, empty=False, is_item=True, x=x, y=y))
             continue
+        is_fixed = "奇遇占位" in rest or "不能拖动" in rest or "固定" in rest
         m_stars = re.search(r"(\d)\s*星", rest)
         stars = int(m_stars.group(1)) if m_stars else 1
         m_cost = re.search(r"(\d)\s*费", rest)
         cost = int(m_cost.group(1)) if m_cost else None
         m_pos = re.search(r"(前后台|前台|后台)", rest)
         pos = m_pos.group(1) if m_pos else ""
-        # 角色名：截到星级或左括号前
-        name = re.split(r"\s+\d\s*星|\s*[（(]", rest, maxsplit=1)[0].strip()
+        # 角色名：截到星级、方括号或左括号前
+        name = re.split(r"\s+\d\s*星|\s*\[|\s*[（(]", rest, maxsplit=1)[0].strip()
         if name in ("认不出", "未知", ""):
-            out.append(UnitSlot(zone=zone, index=idx, name=name, stars=stars, cost=cost, empty=False, x=x, y=y))
+            out.append(UnitSlot(zone=zone, index=idx, name=name, stars=stars, cost=cost, empty=False, fixed=is_fixed, x=x, y=y))
         else:
             out.append(
                 UnitSlot(
@@ -204,6 +206,7 @@ def _parse_zone_line(zone: str, line: str) -> list[UnitSlot]:
                     cost=cost,
                     position=pos,
                     empty=False,
+                    fixed=is_fixed,
                     x=x,
                     y=y,
                 )
@@ -243,7 +246,7 @@ def _parse_shop_line(line: str) -> tuple[int, int, list[ShopSlot]]:
         stars = int(m_stars.group(1)) if m_stars else 1
         is_equip = "装备" in rest or "星徽" in rest or "宝钻" in rest
         is_item = "道具" in rest or "投影仪" in rest or "武装箱" in rest or "秘典" in rest
-        name = re.split(r"\s*[（(]|\s+\d+\s*(?:金币|费|星)", rest, maxsplit=1)[0].strip()
+        name = re.split(r"\s*\[试用\]|\s*\[|\s*[（(]|\s+\d+\s*(?:金币|费|星)", rest, maxsplit=1)[0].strip()
         slots.append(
             ShopSlot(
                 slot=s_idx,

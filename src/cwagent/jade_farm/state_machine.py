@@ -638,6 +638,102 @@ class JadeFarmStateMachine:
         self.ctx.pending_refresh_ctx = {"water_bird_on_board": wb_on_board, "has_five_cost_anchor": True}
         return {"actions": [{"type": "refresh", "reason": advice.reason}]}
 
+    def _deploy_priority(self, unit: UnitSlot) -> tuple[int, int, int]:
+        """过渡期自动上场排序（越高越先上场）：水鸟 > 过渡主 C > 推荐过渡/保命 > 费用与星级。"""
+        n = norm_name(unit.name)
+        if is_water_bird(unit.name):
+            prio = 1000
+        elif is_jade(unit.name):
+            prio = 950
+        elif n == norm_name(self.cfg.transition_carry):
+            prio = 850
+        elif unit.name in SUSTAIN_ROLES:
+            prio = 700
+        elif any(n == norm_name(t) for t in TRANSITION_PREFERRED):
+            prio = 650
+        else:
+            prio = 400
+        return (prio, unit.stars, unit.cost or 1)
+
+    def _plan_auto_deploys(self, view: GameView, *, max_moves: int = 4) -> list[dict[str, Any]]:
+        """把备战席角色自动拉上场：优先保证前台至少有 1 人，避免触发 empty_front 弹窗。"""
+        if view.pop_cur is not None and view.pop_cap is not None:
+            free_pop = max(0, view.pop_cap - view.pop_cur)
+        else:
+            free_pop = 0
+        bench_cands = [u for u in view.bench_units() if not u.fixed]
+        if not bench_cands:
+            return []
+
+        empty_front = list(view.empty_slots("front"))
+        empty_back = list(view.empty_slots("back"))
+        front_occupied = sum(1 for u in view.front if not u.empty and u.name)
+
+        actions: list[dict[str, Any]] = []
+        used_bench: set[int] = set()
+
+        def pick_best(prefer_front: bool) -> UnitSlot | None:
+            pool = [u for u in bench_cands if u.index not in used_bench]
+            if not pool:
+                return None
+            def key(u: UnitSlot) -> tuple[int, int, int, int]:
+                pos_ok = 0
+                if prefer_front:
+                    pos_ok = 2 if u.position in ("前台", "前后台") else (1 if not u.position else 0)
+                else:
+                    pos_ok = 2 if u.position in ("后台", "前后台") else (1 if not u.position else 0)
+                p, st, co = self._deploy_priority(u)
+                return (pos_ok, p, st, co)
+            pool.sort(key=key, reverse=True)
+            return pool[0]
+
+        # 1) 若前台完全为空：哪怕没有空余人口，也要把 1 个角色优先放进前台（防止 empty_front 死循环）
+        if front_occupied == 0 and empty_front:
+            chosen = pick_best(prefer_front=True)
+            if chosen is not None:
+                target = empty_front.pop(0)
+                used_bench.add(chosen.index)
+                actions.append({
+                    "type": "move",
+                    "zone": "bench",
+                    "index": chosen.index,
+                    "to_zone": "front",
+                    "to_index": target.index,
+                    "reason": f"前台为空，将 {chosen.name} 上场前台防止出战拦截",
+                })
+                if free_pop > 0:
+                    free_pop -= 1
+
+        # 2) 按剩余空闲人口继续上场（水鸟与前排优先）
+        while free_pop > 0 and len(actions) < max_moves:
+            pool = [u for u in bench_cands if u.index not in used_bench]
+            if not pool:
+                break
+            pool.sort(key=self._deploy_priority, reverse=True)
+            chosen = pool[0]
+            if chosen.position == "后台" and empty_back:
+                target = empty_back.pop(0)
+            elif chosen.position == "前台" and empty_front:
+                target = empty_front.pop(0)
+            elif empty_front:
+                target = empty_front.pop(0)
+            elif empty_back:
+                target = empty_back.pop(0)
+            else:
+                break
+            used_bench.add(chosen.index)
+            actions.append({
+                "type": "move",
+                "zone": "bench",
+                "index": chosen.index,
+                "to_zone": target.zone,
+                "to_index": target.index,
+                "reason": f"填补空余人口，将 {chosen.name} 上场 {target.zone}[{target.index}]",
+            })
+            free_pop -= 1
+
+        return actions
+
     def _prepare_general(self, view: GameView, phase: JadePhase) -> dict[str, Any]:
         """过渡 / 等 5 费 / 后半程通用备战决策。"""
         # 超过指定节点还没有采购专员 → 按开关自动重开
@@ -652,28 +748,31 @@ class JadeFarmStateMachine:
 
         actions: list[dict[str, Any]] = []
 
-        # 买高优先级角色（保护翡翠 & 水鸟，不买同谐鸟）
+        # 1) 买高优先级角色（保护翡翠 & 水鸟，不买同谐鸟；避免与 move 同批触发合星导致下标偏移）
         buy_slots = self._buy_priority_for_phase(view, phase)
-        if buy_slots:
-            for slot in buy_slots[:4]:
-                s_obj = next((x for x in view.shop if x.slot == slot), None)
-                if s_obj is not None:
-                    actions.append({"type": "buy", "slot": slot, "reason": f"[{phase.value}] 购入 {s_obj.name}"})
+        rem_gold = view.gold
+        for slot in buy_slots[:4]:
+            s_obj = next((x for x in view.shop if x.slot == slot), None)
+            if s_obj is None:
+                continue
+            if rem_gold is not None and s_obj.cost is not None:
+                if s_obj.cost > rem_gold:
+                    continue
+                rem_gold -= s_obj.cost
+            actions.append({"type": "buy", "slot": slot, "reason": f"[{phase.value}] 购入 {s_obj.name}"})
+        if actions:
+            return {"actions": actions}
 
-        # 有空闲人口时将备战席的知更鸟•晴歌或过渡卡上场
-        if view.pop_cur is not None and view.pop_cap is not None and view.pop_cur < view.pop_cap:
-            empty_board = view.empty_slots("back") or view.empty_slots("front")
-            wb = self._find_water_bird(view)
-            if wb is not None and wb.zone == "bench" and empty_board:
-                t = empty_board[0]
-                actions.append({"type": "move", "zone": "bench", "index": wb.index, "to_zone": t.zone, "to_index": t.index, "reason": f"将 {WATER_BIRD} 上场准备光环"})
+        # 2) 自动把备战席角色拉上场（保证前台有人 + 填满空闲人口）
+        deploy_actions = self._plan_auto_deploys(view, max_moves=4)
+        if deploy_actions:
+            return {"actions": deploy_actions}
 
         # 若处于 3 星翡翠后的黑市/16羁绊阶段，优先留给规划器或提醒用户当前进度
         if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
             if actions:
                 return {"actions": actions}
             plan = self.money_planner.plan(view)
-            # 若黑市尚未打开且没有完美投影仪，提醒/暂停或继续出战
             hint = "；".join(plan.next_actions_hint)
             return {"actions": [{"type": "ready", "reason": f"[{phase.value}] {hint}"}]}
 

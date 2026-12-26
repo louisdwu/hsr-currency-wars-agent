@@ -253,6 +253,35 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(ta["actions"][0]["mark"], 4)
         self.assertEqual(ta["actions"][1]["text"], "确认")
 
+    def test_s19_trial_shop_and_empty_front_auto_deploy(self) -> None:
+        # 真实 20261226-132904 S19 回放：彩虹时代 + 杨叔，商店含 [试用]，前台 0/4
+        msg_buy = (
+            "## 整局已知事实\n- 投资环境 彩虹时代:这局的投资策略均为棱彩品质。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1(奖励节点),下一节点 1-2(奖励节点),小队生命 80,金币 3,等级 3,经验 0/4,上场 1/4\n"
+            "商店(从左到右):1号 那刻夏[试用](1 金币);2号 灵砂[试用](1 金币);3号 灵砂[试用](1 金币);4号 那刻夏[试用](1 金币);5号 托帕&账账[试用](1 金币)\n"
+            "- 前台:1号(空) (0.410,0.451);2号(空) (0.470,0.451)\n"
+            "- 后台:1号(空) (0.322,0.638);7号 杨叔(奇遇占位,固定,不能拖动或出售) (0.678,0.638)\n"
+            "- 备战席:1号 飞霄 1星(3费、前台) (0.229,0.845);2号 三月七 1星(1费、后台) (0.293,0.845);3号 那刻夏 1星(1费、前台) (0.358,0.845);4号 真珠 1星(1费、后台) (0.424,0.845)\n"
+        )
+        v1 = parse_messages([{"role": "user", "content": msg_buy}])
+        self.assertEqual(v1.shop[0].name, "那刻夏")
+        self.assertEqual(v1.shop[4].name, "托帕&账账")
+        self.assertTrue(v1.back[1].fixed)
+        sm = JadeFarmStateMachine()
+        _, ta1 = sm.decide(v1)
+        self.assertEqual([a["slot"] for a in ta1["actions"]], [1, 4, 5])
+
+        # 买完后金币为 0 -> 下一轮自动把那刻夏拉上场填满前台，避免 empty_front 死循环
+        msg_dep = msg_buy.replace("金币 3,", "金币 0,").replace(
+            "1号 那刻夏[试用](1 金币);2号 灵砂[试用](1 金币);3号 灵砂[试用](1 金币);4号 那刻夏[试用](1 金币);5号 托帕&账账[试用](1 金币)",
+            "1号(空);2号(空);3号(空);4号(空);5号(空)",
+        )
+        _, ta2 = sm.decide(parse_messages([{"role": "user", "content": msg_dep}]))
+        self.assertTrue(all(a["type"] == "move" for a in ta2["actions"]))
+        self.assertEqual(ta2["actions"][0]["to_zone"], "front")
+        self.assertEqual(ta2["actions"][0]["index"], 3)  # 那刻夏优先上场前台
+
     def test_strategy_choice_prioritizes_specialist(self) -> None:
         msg = (
             "## 现在的界面\n程序判断的界面类型:strategy_choice\n"

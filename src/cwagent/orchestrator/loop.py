@@ -1350,7 +1350,7 @@ class Runner:
         先按眼前这一帧看有没有认不出的卡,没有就不去收商店。"""
         node = self._node
         if (self.portraits is None or not node or self._details.get(node, 0) >= DETAIL_PER_NODE
-                or self._jade_farm_skip_scout()):
+                or self._jade_farm_skip_scout() or self._jade_farm_wants_abandon()):
             return None
         now = self.portraits.read(frame.image, shop_open=self.prepare.shop_now(boxes))
         if not any(not s.empty and s.name is None and not s.mark and not _is_item(s, boxes) for s in now):
@@ -1492,6 +1492,8 @@ class Runner:
     def _peek_items(self, n: int, boxes: list[TextBox]) -> tuple | None:
         """备战席里没看过的道具(武装箱等)先点开看选项、不选:模型据此决定现在开还是留着凑配方。
         动过画面(收商店、点开道具)就返回最新的(画面, 文字),没动返回 None。"""
+        if self._jade_farm_skip_scout() or self._jade_farm_wants_abandon():
+            return None
         if read_panel(boxes) is not None:
             return None                                # 有道具面板开着(聘用书要当场选):别再点别的道具
         here = item_slots(boxes)
@@ -1535,7 +1537,8 @@ class Runner:
         道具拖到阿哈面板上、选了投资策略(aha_stale)、欢愉升到读卡以来没到过的档(开新格子)时再读;降档再升回来
         装备不变,不重读(棋盘识别偶尔少认一个人也不会反复点)。面板下的「有装备可合成」在面板合集满了时不显示,
         不靠它。动过画面返回最新的(画面, 文字),没动返回 None。"""
-        if self.equipment_reader is None or self._node is None or self._aha_failed == self._node:
+        if (self.equipment_reader is None or self._node is None or self._aha_failed == self._node
+                or self._jade_farm_skip_scout() or self._jade_farm_wants_abandon()):
             return None
         tier = self._joy_tier()
         if self.prepare.aha is not None and not self.prepare.aha_stale:
@@ -1572,7 +1575,9 @@ class Runner:
         和发放的淡紫角标不同,所以装备栏按名单标(EquipmentReader.script_names)。整局最多试 2 次。
         动过画面返回最新的(画面, 文字),没动返回 None。"""
         reader = self.equipment_reader
-        if reader is None or reader.script_names or self._script_tries >= 2 or bond_icon(boxes, "星核猎手") is None:
+        if (reader is None or reader.script_names or self._script_tries >= 2
+                or self._jade_farm_skip_scout() or self._jade_farm_wants_abandon()
+                or bond_icon(boxes, "星核猎手") is None):
             return None
         self._script_tries += 1
         ready = self.ready_prepare()                 # 收起商店、画面静止:商店展开时详情会被盖住
@@ -1612,6 +1617,8 @@ class Runner:
         再关掉面板,交给模型时一起列出。原来模型要自己一张张点详情(2026-11-30 那局 1-1 为此问了 4 轮,还点错一次标号)。
         每个(节点, 名字)最多自动点一次,避免没打开时死循环;关不掉或界面变了就停下,读到多少给多少。
         动过画面返回最新的(画面, 文字),没动返回 None。"""
+        if self._jade_farm_skip_scout() or self._jade_farm_wants_abandon():
+            return None
         if chimeras.detail_open(boxes):
             return None            # 模型自己打开了详情面板:不去动它
         options = chimeras.read_options(boxes)

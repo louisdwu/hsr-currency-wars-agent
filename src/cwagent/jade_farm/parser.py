@@ -387,10 +387,30 @@ def _parse_known_facts(text: str, view: GameView) -> None:
 
 
 _CHOICE_SKIP_RE = re.compile(
-    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度)"
+    r"^(确认|确认选择|确认更换|取消|返回|跳过|刷新|关闭|查看详情|详情|图例|投资环境|投资策略|攻略|角色|剩余次数|选择|请选择|遭遇节点|遭遇其[一二三四五六\d]|奖励预览|难度)"
 )
 _NOISE_LABEL_RE = re.compile(r"^[\s\-·•.,，。!?！？:;：；()（）]+$")
 _DIFFICULTY_LABEL_RE = re.compile(r"^[\s\-·•—]*难度[\s\-·•—]*$")
+_SENTENCE_END_RE = re.compile(r"[。，、；;,.!?！？]$")
+_REFRESH_COUNT_RE = re.compile(r"^刷新次数\s*[:：]?\s*\d+$")
+
+
+def _is_valid_choice_label(label: str) -> bool:
+    clean = label.strip()
+    if not clean:
+        return False
+    if (
+        _CHOICE_SKIP_RE.search(clean)
+        or _NOISE_LABEL_RE.match(clean)
+        or _DIFFICULTY_LABEL_RE.match(clean)
+        or _REFRESH_COUNT_RE.match(clean)
+    ):
+        return False
+    if len(clean) <= 1:
+        return False
+    if _SENTENCE_END_RE.search(clean):
+        return False
+    return True
 
 
 def _extract_entry_descs(text: str, prefix: str) -> list[tuple[str, str]]:
@@ -468,16 +488,36 @@ def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
     if view.screen not in ("strategy_choice", "environment_choice", "encounter_choice", "spotlight_choice"):
         return
 
-    # 1) 优先从最新回合的「新出现的条目 / 条目说明」匹配，没有再回退到 full_text
+    # 1) 合并 full_text 与 latest_text 的条目说明，避免增量刷新只给 1 条「新出现的条目」时丢掉未变的卡片
     entry_tag = {
         "environment_choice": "投资环境",
         "strategy_choice": "投资策略",
         "spotlight_choice": "主角光环",
     }.get(view.screen, "")
     if entry_tag:
-        entries = _extract_entry_descs(latest_text, entry_tag) or _extract_entry_descs(full_text, entry_tag)
-        if entries:
-            for title, desc in entries:
+        full_entries = _extract_entry_descs(full_text, entry_tag)
+        latest_entries = _extract_entry_descs(latest_text, entry_tag)
+        desc_map: dict[str, str] = {}
+        for title, desc in full_entries:
+            desc_map[norm_name(title)] = desc
+        for title, desc in latest_entries:
+            desc_map[norm_name(title)] = desc
+        if desc_map:
+            if view.marks:
+                matched: list[ChoiceCard] = []
+                for idx, label in sorted(view.marks.items()):
+                    clean = label.strip()
+                    if not _is_valid_choice_label(clean):
+                        continue
+                    key = norm_name(clean)
+                    if key in desc_map:
+                        desc = desc_map[key]
+                        matched.append(ChoiceCard(title=clean, desc=desc, mark=idx, raw=f"{clean}: {desc}"))
+                if matched:
+                    view.choices.extend(matched)
+                    return
+            fallback_entries = latest_entries or full_entries
+            for title, desc in fallback_entries:
                 mark = None
                 for idx, label in view.marks.items():
                     if norm_name(label) == norm_name(title):
@@ -501,11 +541,7 @@ def _parse_choices(latest_text: str, full_text: str, view: GameView) -> None:
     if not view.choices and view.marks:
         for idx, label in sorted(view.marks.items()):
             clean = label.strip()
-            if not clean or _CHOICE_SKIP_RE.search(clean) or _NOISE_LABEL_RE.match(clean) or _DIFFICULTY_LABEL_RE.match(clean):
-                continue
-            if len(clean) <= 1:
-                continue
-            if len(clean) <= 2 and re.search(r"[。，、,.!?]$", clean):
+            if not _is_valid_choice_label(clean):
                 continue
             view.choices.append(ChoiceCard(title=clean, mark=idx, raw=clean))
 

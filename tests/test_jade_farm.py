@@ -1374,6 +1374,162 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(out_closed["actions"][0]["type"], "key")
         self.assertEqual(out_closed["actions"][0]["key"], "esc")
 
+    def test_strategy_choice_refresh_merges_entries_and_excludes_noise(self) -> None:
+        turn1 = (
+            "## 条目说明\n"
+            "- [投资策略] 公司军火更新•金:获得随机装备。\n"
+            "- [投资策略] 价值投资•金:获得额外利息。\n"
+            "- [投资策略] 榜样的力量•金:强化最高费角色。\n"
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=公司军火更新•金;6=价值投资•金;7=榜样的力量•金;8=续至本局游戏结束。;9=强度提高10%。;10=刷新次数1;11=刷新次数1;12=刷新次数1;13=确认\n"
+        )
+        turn2_other = (
+            "## 执行结果\n- 点击「刷新次数1」\n\n"
+            "## 现在的界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=快速部署•金;6=价值投资•金;7=榜样的力量•金;8=续至本局游戏结束。;9=强度提高10%。;10=刷新次数0;11=刷新次数1;12=刷新次数1;13=确认\n\n"
+            "## 新出现的条目\n"
+            "- [投资策略] 快速部署•金:回合开始获得经验。\n"
+        )
+        v_other = parse_messages([
+            {"role": "user", "content": turn1},
+            {"role": "assistant", "content": ""},
+            {"role": "tool", "content": turn2_other},
+        ])
+        self.assertEqual([c.title for c in v_other.choices], ["快速部署•金", "价值投资•金", "榜样的力量•金"])
+        self.assertEqual([c.mark for c in v_other.choices], [5, 6, 7])
+        self.assertEqual(
+            {c.title: c.desc for c in v_other.choices},
+            {
+                "快速部署•金": "回合开始获得经验。",
+                "价值投资•金": "获得额外利息。",
+                "榜样的力量•金": "强化最高费角色。",
+            },
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_first_strategy_miss=True))
+        _, out_other = sm.decide(v_other)
+        self.assertEqual(out_other["actions"][0]["type"], "click")
+        self.assertEqual(out_other["actions"][0]["mark"], 11)
+        self.assertFalse(sm.ctx.want_restart)
+
+        # 刷新出采购专员•彩时，保留另外 2 张卡并立刻选中采购专员•彩确认
+        turn2_hit = (
+            "## 执行结果\n- 点击「刷新次数1」\n\n"
+            "## 现在的界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=快速部署•金;6=采购专员•彩;7=榜样的力量•金;8=续至本局游戏结束。;9=强度提高10%。;10=刷新次数0;11=刷新次数0;12=刷新次数1;13=确认\n\n"
+            "## 新出现的条目\n"
+            "- [投资策略] 采购专员•彩:每5次刷新必定出现高费角色。\n"
+        )
+        v_hit = parse_messages([
+            {"role": "user", "content": turn1},
+            {"role": "assistant", "content": ""},
+            {"role": "tool", "content": turn2_other},
+            {"role": "assistant", "content": ""},
+            {"role": "tool", "content": turn2_hit},
+        ])
+        self.assertEqual([c.title for c in v_hit.choices], ["快速部署•金", "采购专员•彩", "榜样的力量•金"])
+        self.assertEqual([c.mark for c in v_hit.choices], [5, 6, 7])
+        self.assertEqual(v_hit.choices[1].desc, "每5次刷新必定出现高费角色。")
+        _, out_hit = sm.decide(v_hit)
+        self.assertFalse(sm.ctx.want_restart)
+        self.assertEqual(out_hit["actions"][0]["mark"], 6)
+        self.assertEqual(out_hit["actions"][1], {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"})
+        self.assertEqual(out_hit["actions"][2]["text"], "确认")
+
+        # 无条目说明兜底时也排除 刷新次数N / 句号碎片 / 请选择提示
+        no_desc = (
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=攻略;2=返回备战界面;3=图例;4=请选择投资策略;5=公司军火更新•金;6=价值投资•金;7=榜样的力量•金;8=续至本局游戏结束。;9=强度提高10%。;10=刷新次数1;11=刷新次数1;12=刷新次数1;13=确认\n"
+        )
+        v_nod = parse_messages([{"role": "user", "content": no_desc}])
+        self.assertEqual([c.title for c in v_nod.choices], ["公司军火更新•金", "价值投资•金", "榜样的力量•金"])
+
+        # spotlight_choice 若 marks 不包含光环标题，仍回退到 latest_text 的条目说明
+        sp_msg = (
+            "## 条目说明\n"
+            "- [主角光环] 社交达人:每刷新2次必出同羁绊。\n"
+            "## 当前界面\n"
+            "程序判断的界面类型:spotlight_choice\n"
+            "## 截图标号\n"
+            "1=返回备战界面;2=确认\n"
+        )
+        v_sp = parse_messages([{"role": "user", "content": sp_msg}])
+        self.assertEqual([c.title for c in v_sp.choices], ["社交达人"])
+        self.assertEqual(v_sp.choices[0].desc, "每刷新2次必出同羁绊。")
+
+    def test_loop_inspect_guards_skip_reads_during_fast_start_and_abandon(self) -> None:
+        try:
+            from types import SimpleNamespace
+            from cwagent.orchestrator import loop as loop_mod
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"loop dependencies not installed: {exc}")
+
+        prev = engine._MACHINE
+        try:
+            sm = engine.reset_machine(JadeFarmConfig(fast_start=True, auto_restart=True))
+            sm.ctx.specialist_acquired = False
+            sm.ctx.want_restart = False
+
+            def make_runner(fmt: str, model: str):
+                r = object.__new__(loop_mod.Runner)
+                r.brain = SimpleNamespace(endpoint=lambda _role: SimpleNamespace(format=fmt, model=model))
+                r._node = "1-1"
+                r._details = {}
+                r._aha_failed = None
+                r._script_tries = 0
+                r.portraits = object()
+                r.equipment_reader = SimpleNamespace(script_names=set())
+                r.ready_prepare = mock.Mock(return_value=None)
+                return r
+
+            jf = make_runner("jade_farm", "cw-jade-farm")
+            frame = SimpleNamespace(image=None)
+
+            # fast_start 未拿到采购专员时全部跳过
+            with mock.patch.object(loop_mod, "read_panel", return_value=None) as m_panel, \
+                 mock.patch.object(loop_mod, "bond_icon", return_value=(0.1, 0.2)) as m_bond, \
+                 mock.patch.object(loop_mod.chimeras, "detail_open", return_value=False) as m_chim:
+                self.assertIsNone(jf._peek_items(1, []))
+                self.assertIsNone(jf._read_scripts(1, []))
+                self.assertIsNone(jf._read_aha(1, frame, []))
+                self.assertIsNone(jf._read_chimeras(1, []))
+                self.assertIsNone(jf._identify_unknown(1, frame, []))
+                m_panel.assert_not_called()
+                m_bond.assert_not_called()
+                m_chim.assert_not_called()
+                jf.ready_prepare.assert_not_called()
+
+            # 拿到采购专员但已标记 want_restart 时同样全部跳过
+            sm.ctx.specialist_acquired = True
+            sm.ctx.want_restart = True
+            with mock.patch.object(loop_mod, "read_panel", return_value=None) as m_panel, \
+                 mock.patch.object(loop_mod, "bond_icon", return_value=(0.1, 0.2)) as m_bond, \
+                 mock.patch.object(loop_mod.chimeras, "detail_open", return_value=False) as m_chim:
+                self.assertIsNone(jf._peek_items(2, []))
+                self.assertIsNone(jf._read_scripts(2, []))
+                self.assertIsNone(jf._read_aha(2, frame, []))
+                self.assertIsNone(jf._read_chimeras(2, []))
+                self.assertIsNone(jf._identify_unknown(2, frame, []))
+                m_panel.assert_not_called()
+                m_bond.assert_not_called()
+                m_chim.assert_not_called()
+                jf.ready_prepare.assert_not_called()
+
+            # 正常对局（非 jade_farm）不受影响，正常进入 read_panel
+            normal = make_runner("openai", "gpt-4o")
+            with mock.patch.object(loop_mod, "read_panel", return_value="open") as m_panel:
+                self.assertIsNone(normal._peek_items(3, []))
+                m_panel.assert_called_once()
+        finally:
+            engine._MACHINE = prev
+
 
 if __name__ == "__main__":
     unittest.main()

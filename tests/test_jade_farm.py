@@ -127,7 +127,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "## 条目说明\n- [投资环境] 经济过热:说明\n- [投资环境] 彩虹时代:棱彩\n- [投资环境] 长线利好:省钱\n"
             "## 截图标号\n1=图例;2=投资环境;3=攻略;4=经济过热;5=彩虹时代;6=长线利好;7=确认\n"
         )
-        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         tn, ta = sm.decide(parse_messages([{"role": "user", "content": msg_ok}]))
         self.assertEqual(tn, "act")
         self.assertIn("analysis", ta)
@@ -150,7 +152,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
             "## 截图标号\n1=图例;2=投资环境;3=攻略;4=提前登场;5=长线利好;6=三星佩佩;7=新。;8=角色;9=剩余次数：1;10=确认\n"
         )
-        sm_rf = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm_rf = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         view_rf = parse_messages([{"role": "user", "content": msg_real_refresh}])
         self.assertEqual(view_rf.companions, ["周天鸽"])
         self.assertEqual(view_rf.portal_refresh_left, 1)
@@ -172,7 +176,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         )
         view_zero = parse_messages([{"role": "user", "content": msg_zero_left}])
         self.assertEqual(view_zero.portal_refresh_left, 0)
-        sm_zero = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm_zero = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         _, ta_zero = sm_zero.decide(view_zero)
         self.assertTrue(sm_zero.ctx.want_restart)
         # 在 environment_choice 不能直接按 Esc：先随便选一张卡片 + 等待 + 确认进备战
@@ -207,7 +213,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "## 当前界面\n程序判断的界面类型:environment_choice\n"
             "## 截图标号\n1=经济过热;2=轮岗;3=长线利好\n"
         )
-        sm_restart = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm_restart = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         _, ta_r = sm_restart.decide(parse_messages([{"role": "user", "content": msg_bad}]))
         self.assertEqual(ta_r["actions"][0]["type"], "click")
         self.assertEqual(ta_r["actions"][1]["type"], "wait")
@@ -215,7 +223,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(ta_r["actions"][2]["text"], "确认")
         self.assertTrue(sm_restart.ctx.want_restart)
 
-        sm_pause = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False, require_preferred_portal=True))
+        sm_pause = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=False, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         _, ta_p = sm_pause.decide(parse_messages([{"role": "user", "content": msg_bad}]))
         self.assertEqual(ta_p["actions"][0]["type"], "pause")
 
@@ -253,7 +263,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(view.portal_refresh_left, 0)
         self.assertEqual([c.title for c in view.choices], ["光环采购", "蓝海", "二手市场"])
         self.assertEqual([c.mark for c in view.choices], [4, 5, 6])
-        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         _, ta = sm.decide(view)
         self.assertTrue(sm.ctx.want_restart)
         self.assertEqual(ta["actions"][0]["mark"], 4)
@@ -276,19 +288,18 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(v1.shop[0].name, "那刻夏")
         self.assertEqual(v1.shop[4].name, "托帕&账账")
         self.assertTrue(v1.back[1].fixed)
-        # 未拿到采购专员前：不买过渡杂卡，直接把那刻夏拉上场填满前台，避免反复买卖亏经济与 empty_front 死循环
+        # 已选定开局环境「彩虹时代」后进入 TRANSITION：即使未拿到采购专员也优先买千星成员(托帕&账账)再买过渡主C(那刻夏)
         sm_pre = JadeFarmStateMachine()
         _, ta_pre = sm_pre.decide(v1)
-        self.assertTrue(all(a["type"] == "move" for a in ta_pre["actions"]))
-        self.assertEqual(ta_pre["actions"][0]["to_zone"], "front")
-        self.assertEqual(ta_pre["actions"][0]["index"], 3)  # 那刻夏优先上场前台
+        self.assertEqual(sm_pre.ctx.phase, JadePhase.TRANSITION)
+        self.assertEqual([a["slot"] for a in ta_pre["actions"]], [5, 1, 4])
 
-        # 拿到采购专员后：正常购入过渡主 C 与低费推荐卡
+        # 拿到采购专员后：同样优先购入千星成员与过渡主 C
         msg_buy_sp = "## 整局已知事实\n- 投资策略 采购专员•彩\n" + msg_buy
         v_sp = parse_messages([{"role": "user", "content": msg_buy_sp}])
         sm = JadeFarmStateMachine()
         _, ta1 = sm.decide(v_sp)
-        self.assertEqual([a["slot"] for a in ta1["actions"]], [1, 4, 5])
+        self.assertEqual([a["slot"] for a in ta1["actions"]], [5, 1, 4])
 
         # 买完后金币为 0 -> 下一轮自动把那刻夏拉上场填满前台，避免 empty_front 死循环
         msg_dep = msg_buy_sp.replace("金币 3,", "金币 0,").replace(
@@ -909,14 +920,23 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         view = parse_messages([{"role": "user", "content": prompt}])
         sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
         _, out = sm.decide(view)
-        self.assertEqual(out["actions"][0]["type"], "ready")
+        # 不买满人口无用过渡卡，但在 1-4+ 仍缺水鸟且金币高于 10 金保留线时会主动刷新找知更鸟•晴歌
+        self.assertEqual(out["actions"][0]["type"], "refresh")
 
     def test_default_difficulty_and_new_config_flags(self) -> None:
         cfg = JadeFarmConfig()
         self.assertEqual(cfg.default_difficulty, "A6-1")
         self.assertEqual(cfg.max_restarts, 999)
         self.assertTrue(cfg.fast_start)
-        self.assertTrue(cfg.restart_on_first_strategy_miss)
+        self.assertFalse(cfg.require_preferred_portal)
+        self.assertTrue(cfg.accept_gold_specialist)
+        self.assertFalse(cfg.restart_on_first_strategy_miss)
+        self.assertEqual(cfg.restart_after_node_without_specialist, "")
+        self.assertEqual(cfg.max_spotlight_rerolls_plane1, 16)
+        self.assertIn("光环采购", cfg.preferred_portals)
+        self.assertIn("提前登场", cfg.preferred_portals)
+        self.assertIn("千星商会概念股", cfg.preferred_portals)
+        self.assertIn("彩虹时代", cfg.preferred_portals)
         self.assertTrue(cfg.restart_on_spotlight_miss)
         self.assertTrue(cfg.enable_active_search)
         self.assertTrue(cfg.sell_board_clutter_for_jade)
@@ -932,13 +952,22 @@ class JadeFarmStateMachineTests(unittest.TestCase):
                 self.assertTrue(engine.fast_start_skip_scout())
                 self.assertIsNotNone(engine._MACHINE)
 
+            # 默认处于 REROLL_START：跳过侦察
             sm = engine.reset_machine(JadeFarmConfig(fast_start=True))
+            self.assertEqual(sm.ctx.phase, JadePhase.REROLL_START)
             self.assertTrue(engine.fast_start_skip_scout())
-            sm.ctx.specialist_acquired = True
+
+            # 选定开局环境进入 TRANSITION 后：立即恢复侦察（即使尚未拿到采购专员）
+            sm.ctx.phase = JadePhase.TRANSITION
+            sm.ctx.specialist_acquired = False
             self.assertFalse(engine.fast_start_skip_scout())
 
+            # 标记 want_restart 时：再次跳过侦察以尽快退出重开
+            sm.ctx.want_restart = True
+            self.assertTrue(engine.fast_start_skip_scout())
+
             sm_off = engine.reset_machine(JadeFarmConfig(fast_start=False))
-            sm_off.ctx.specialist_acquired = False
+            sm_off.ctx.phase = JadePhase.REROLL_START
             self.assertFalse(engine.fast_start_skip_scout())
         finally:
             engine._MACHINE = prev
@@ -1005,9 +1034,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
                 jf.ready_prepare.assert_not_called()
                 jf._open_crystals.assert_not_called()
 
-                # 4) 拿到采购专员后，自动恢复侦察（_surveyed 和 _companion_done 仍为空）
+                # 4) 选定开局环境进入 TRANSITION 后，自动恢复侦察（_surveyed 和 _companion_done 仍为空）
                 sm.ctx.want_restart = False
-                sm.ctx.specialist_acquired = True
+                sm.ctx.phase = JadePhase.TRANSITION
                 self.assertFalse(jf._jade_farm_skip_scout())
                 res2 = jf.macros(None, [], "1-1")
                 self.assertIsNotNone(res2)
@@ -1079,11 +1108,11 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(out3["actions"][0]["type"], "ready")
 
     def test_active_search_and_sync_failure_detection(self) -> None:
-        # 1) FIND_WATER_BIRD_SPOTLIGHT 缺水鸟且节点 >= 1-6 时主动刷牌（保留 >= 2 金币）
+        # 1) FIND_WATER_BIRD_SPOTLIGHT 缺水鸟且节点 >= 1-4 时主动刷牌（保留光环预算：默认留 10 金，光环采购留 6 金）
         msg_find_wb = (
             "## 整局已知事实\n投资策略: 采购专员•彩\n"
             "## 当前界面\n程序判断的界面类型:prepare\n"
-            "节点 1-6,小队生命 80,金币 10,等级 4,经验 0/6,上场 4/4\n"
+            "节点 1-6,小队生命 80,金币 14,等级 4,经验 0/6,上场 4/4\n"
             "- 前台:1号 那刻夏 2星(1费、前台);2号 托帕&账账 1星(1费、前台)\n"
             "- 后台:1号 真珠 1星(1费、后台)\n"
             "- 备战席:1号(空)\n"
@@ -1094,8 +1123,8 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(sm.ctx.phase, JadePhase.FIND_WATER_BIRD_SPOTLIGHT)
         self.assertEqual(out["actions"][0]["type"], "refresh")
 
-        # 金币不足以保留 2 金给光环刷新时不主动刷新
-        msg_low_gold = msg_find_wb.replace("金币 10,", "金币 3,")
+        # 金币不足以保留 10 金给光环刷新时不主动刷新
+        msg_low_gold = msg_find_wb.replace("金币 14,", "金币 10,")
         _, out_low = sm.decide(parse_messages([{"role": "user", "content": msg_low_gold}]))
         self.assertEqual(out_low["actions"][0]["type"], "ready")
 
@@ -1305,7 +1334,8 @@ class JadeFarmStateMachineTests(unittest.TestCase):
             "商店(刷新2金币):1号 那刻夏(1金币);2号 知更鸟•晴歌(2金币);3号 白厄(5金币);4号 翡翠(5金币);5号 托帕&账账(1金币)\n"
         )
         v_core = parse_messages([{"role": "user", "content": msg_core}])
-        self.assertEqual(sm._buy_priority_for_phase(v_core, JadePhase.REROLL_START), [4, 2, 3])
+        # 未拿到采购专员前在 REROLL_START 只买翡翠(4)与知更鸟•晴歌(2)，不提前花 5 金买白厄(3)
+        self.assertEqual(sm._buy_priority_for_phase(v_core, JadePhase.REROLL_START), [4, 2])
 
         # 2) 前台为空时，优先把非水鸟角色（瓦尔特）放前台，把 知更鸟•晴歌 放后台
         msg_deploy = (
@@ -1323,7 +1353,14 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertIn((2, "back"), moves)         # 娜塔莎站后台
 
     def test_wait_before_confirm_text_fallback_paths(self) -> None:
-        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm = JadeFarmStateMachine(
+            JadeFarmConfig(
+                auto_restart=True,
+                require_preferred_portal=True,
+                preferred_portals=("彩虹时代",),
+                restart_on_first_strategy_miss=True,
+            )
+        )
         # environment_choice 无 mark 时也带 wait(0.65)
         msg_env_nomark = (
             "## 当前界面\n程序判断的界面类型:environment_choice\n"
@@ -1506,8 +1543,8 @@ class JadeFarmStateMachineTests(unittest.TestCase):
                 m_chim.assert_not_called()
                 jf.ready_prepare.assert_not_called()
 
-            # 拿到采购专员但已标记 want_restart 时同样全部跳过
-            sm.ctx.specialist_acquired = True
+            # 处于 REROLL_START 时全部跳过
+            sm.ctx.phase = JadePhase.REROLL_START
             sm.ctx.want_restart = True
             with mock.patch.object(loop_mod, "read_panel", return_value=None) as m_panel, \
                  mock.patch.object(loop_mod, "bond_icon", return_value=(0.1, 0.2)) as m_bond, \
@@ -1632,7 +1669,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         )
         view_dropped = parse_messages([{"role": "user", "content": msg_dropped}])
         self.assertEqual(view_dropped.portal_refresh_left, 1)
-        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         _, ta = sm.decide(view_dropped)
         self.assertEqual(ta["actions"][0]["type"], "click")
         self.assertEqual(ta["actions"][0]["mark"], 13)
@@ -1642,7 +1681,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         msg_zero = msg_dropped.replace("13=剩余次数：", "13=剩余次数：0")
         view_zero = parse_messages([{"role": "user", "content": msg_zero}])
         self.assertEqual(view_zero.portal_refresh_left, 0)
-        sm_zero = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        sm_zero = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, require_preferred_portal=True, preferred_portals=("彩虹时代",))
+        )
         _, ta_zero = sm_zero.decide(view_zero)
         self.assertTrue(sm_zero.ctx.want_restart)
         self.assertEqual(ta_zero["actions"][0]["mark"], 4)
@@ -1801,6 +1842,177 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         )
         _, out_dup = sm.decide(parse_messages([{"role": "user", "content": msg_dup_only}]))
         self.assertEqual(out_dup["actions"][0]["type"], "ready")
+
+    def test_default_portals_accept_spotlight_and_economy_and_prefer_spotlight_shop(self) -> None:
+        sm = JadeFarmStateMachine()
+        for portal in ("光环采购", "提前登场", "千星商会概念股", "长线利好"):
+            msg = (
+                "## 当前界面\n程序判断的界面类型:environment_choice\n"
+                f"## 条目说明\n- [投资环境] {portal}:说明\n- [投资环境] 劳务派遣合同:星徽\n"
+                f"## 截图标号\n1=图例;4={portal};5=劳务派遣合同;6=确认\n"
+            )
+            _, out = sm.decide(parse_messages([{"role": "user", "content": msg}]))
+            self.assertFalse(sm.ctx.want_restart, f"{portal} should be accepted by default")
+            self.assertEqual(out["actions"][0]["mark"], 4)
+
+        # 同时出现「光环采购」与「长线利好」时优先选「光环采购」
+        msg_cmp = (
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "## 条目说明\n- [投资环境] 长线利好:刷新30次得20金币\n- [投资环境] 光环采购:光环1金币\n"
+            "## 截图标号\n1=图例;4=长线利好;5=光环采购;6=确认\n"
+        )
+        _, out_cmp = sm.decide(parse_messages([{"role": "user", "content": msg_cmp}]))
+        self.assertEqual(out_cmp["actions"][0]["mark"], 5)
+
+        # OCR 间隔符差异（银·金·彩 vs 银•金•彩）也正常识别接受
+        msg_dot = (
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "## 条目说明\n- [投资环境] 银·金·彩:品质\n- [投资环境] 劳务派遣合同:星徽\n"
+            "## 截图标号\n1=图例;4=银·金·彩;5=劳务派遣合同;6=确认\n"
+        )
+        _, out_dot = sm.decide(parse_messages([{"role": "user", "content": msg_dot}]))
+        self.assertFalse(sm.ctx.want_restart)
+        self.assertEqual(out_dot["actions"][0]["mark"], 4)
+
+    def test_strategy_choice_default_uses_free_refreshes_then_picks_best_without_restart(self) -> None:
+        sm = JadeFarmStateMachine()  # 默认 restart_on_first_strategy_miss=False
+        base = (
+            "## 当前界面\n程序判断的界面类型:strategy_choice\n"
+            "## 条目说明\n"
+            "- [投资策略] 伟大征服:击败精英后获得金币。\n"
+            "- [投资策略] 焦点聚焦:主角光环刷新额外获得收益。\n"
+            "- [投资策略] 普通战力:攻击力提高10%。\n"
+        )
+        # 仍有免费刷新时先刷掉卡片找采购专员
+        msg_rf = base + "## 截图标号\n1=图例;4=伟大征服;5=焦点聚焦;6=普通战力;10=刷新次数1;11=刷新次数0;12=刷新次数0;13=确认\n"
+        _, out_rf = sm.decide(parse_messages([{"role": "user", "content": msg_rf}]))
+        self.assertEqual(out_rf["actions"], [{"type": "click", "mark": 10, "reason": out_rf["actions"][0]["reason"]}])
+        self.assertFalse(sm.ctx.want_restart)
+
+        # 免费刷新耗尽仍无采购专员：默认不重开，选中最高分（含「主角光环」+「刷新」加权的焦点聚焦）
+        msg_done = base + "## 截图标号\n1=图例;4=伟大征服;5=焦点聚焦;6=普通战力;10=刷新次数0;11=刷新次数0;12=刷新次数0;13=确认\n"
+        _, out_done = sm.decide(parse_messages([{"role": "user", "content": msg_done}]))
+        self.assertFalse(sm.ctx.want_restart)
+        self.assertEqual(out_done["actions"][0]["mark"], 5)
+        self.assertEqual(out_done["actions"][1], {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"})
+        self.assertEqual(out_done["actions"][2]["text"], "确认")
+
+    def test_spotlight_choice_under_spotlight_shop_allows_more_than_16_rerolls(self) -> None:
+        msg_sp = (
+            "## 整局已知事实\n- 投资环境 光环采购:主角光环刷新只需1金币。\n"
+            "## 当前界面\n程序判断的界面类型:spotlight_choice\n"
+            "节点 1-9,小队生命 90,金币 10,等级 5,经验 0/20,上场 2/5\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "1. 猛攻: 伤害提高。\n"
+            "2. 坚韧: 护盾提高。\n"
+        )
+        sm = JadeFarmStateMachine()
+        self.assertEqual(sm.cfg.max_spotlight_rerolls_plane1, 16)
+        view = parse_messages([{"role": "user", "content": msg_sp}])
+        for i in range(1, 23):
+            _, out = sm.decide(view)
+            self.assertEqual(out["actions"][0]["type"], "click", f"reroll {i} should proceed")
+            self.assertFalse(sm.ctx.want_restart)
+        # 第 23 次才耗尽上限并触发重开
+        _, out_over = sm.decide(view)
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertAlmostEqual(out_over["actions"][0]["x"], 0.922)
+
+    def test_transition_active_refresh_at_1_4_with_portal_reserve(self) -> None:
+        # 普通环境留 10 金：1-4 金币 14 刷，金币 10 停
+        msg_norm = (
+            "## 整局已知事实\n- 投资环境 长线利好:刷新30次得20金币。\n"
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-4,小队生命 85,金币 14,等级 4,经验 0/6,上场 4/4\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n- 备战席:1号(空)\n"
+            "商店(刷新2金币):1号 白露(1金币);2号(空)\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, out_norm = sm.decide(parse_messages([{"role": "user", "content": msg_norm}]))
+        self.assertEqual(sm.ctx.phase, JadePhase.TRANSITION)
+        self.assertEqual(out_norm["actions"][0]["type"], "refresh")
+
+        _, out_norm_low = sm.decide(parse_messages([{"role": "user", "content": msg_norm.replace("金币 14,", "金币 10,")}]))
+        self.assertEqual(out_norm_low["actions"][0]["type"], "ready")
+
+        # 光环采购留 6 金：1-4 金币 8 刷，金币 7 停
+        msg_shop = msg_norm.replace("长线利好:刷新30次得20金币。", "光环采购:刷新只需1金币。").replace("金币 14,", "金币 8,")
+        _, out_shop = sm.decide(parse_messages([{"role": "user", "content": msg_shop}]))
+        self.assertEqual(out_shop["actions"][0]["type"], "refresh")
+
+        _, out_shop_low = sm.decide(parse_messages([{"role": "user", "content": msg_shop.replace("金币 8,", "金币 7,")}]))
+        self.assertEqual(out_shop_low["actions"][0]["type"], "ready")
+
+    def test_social_without_specialist_farms_and_protects_astropolis(self) -> None:
+        base_facts = (
+            "## 整局已知事实\n"
+            "- 投资环境 光环采购:主角光环刷新只需1金币。\n"
+            "- 主角光环 社交达人 → 知更鸟•晴歌(1-9 选择):每2次刷新必出同羁绊。\n"
+        )
+        # 1) 买千星成员（含已有水鸟追 3 星）且不买同谐鸟，不误买无采购专员的 5 费白厄
+        msg_buy = base_facts + (
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 2-1,小队生命 80,金币 30,等级 5,经验 0/20,上场 5/5\n"
+            "- 前台:1号 那刻夏 2星(1费、前台);2号 托帕&账账 1星(1费、前后台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "- 备战席:1号 真珠 1星(1费、后台);2号 飞霄 1星(3费、前台)\n"
+            "商店(刷新2金币):1号 爻光(3金币);2号 知更鸟•晴歌(2金币);3号 知更鸟(2金币);4号 白厄(5金币);5号 托帕&账账(1金币)\n"
+        )
+        sm = JadeFarmStateMachine()
+        v_buy = parse_messages([{"role": "user", "content": msg_buy}])
+        _, out_buy = sm.decide(v_buy)
+        self.assertEqual(sm.ctx.phase, JadePhase.SURVIVE_FOR_5_COST)
+        self.assertFalse(sm.ctx.specialist_acquired)
+        self.assertTrue(sm.ctx.social_acquired)
+        self.assertEqual([a["slot"] for a in out_buy["actions"]], [2, 1, 5])
+
+        # 2) 备战席只卖非千星(2号 飞霄)，保护千星成员(1号 真珠)
+        msg_sell = msg_buy.replace(
+            "商店(刷新2金币):1号 爻光(3金币);2号 知更鸟•晴歌(2金币);3号 知更鸟(2金币);4号 白厄(5金币);5号 托帕&账账(1金币)",
+            "商店(刷新2金币):1号 白露(1金币)",
+        )
+        _, out_sell = sm.decide(parse_messages([{"role": "user", "content": msg_sell}]))
+        self.assertEqual([a["index"] for a in out_sell["actions"] if a["type"] == "sell"], [2])
+
+        # 3) 清完杂卡后在 5 级先买经验升 6；到 6 级后主动刷新触发社交光环
+        msg_exp = msg_sell.replace(";2号 飞霄 1星(3费、前台)", "")
+        _, out_exp = sm.decide(parse_messages([{"role": "user", "content": msg_exp}]))
+        self.assertEqual(out_exp["actions"][0]["type"], "buy_exp")
+
+        msg_roll = msg_exp.replace("等级 5,", "等级 6,")
+        _, out_roll = sm.decide(parse_messages([{"role": "user", "content": msg_roll}]))
+        self.assertEqual(out_roll["actions"][0]["type"], "refresh")
+
+        # 4) 水鸟掉到备战席时自动与场上非千星低星卡换位上场
+        msg_wb_bench = base_facts + (
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 2-1,小队生命 80,金币 30,等级 6,经验 0/30,上场 2/2\n"
+            "- 前台:1号 飞霄 1星(3费、前台)\n"
+            "- 后台:1号 真珠 1星(1费、后台)\n"
+            "- 备战席:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "商店(刷新2金币):1号 白露(1金币)\n"
+        )
+        _, out_swap = sm.decide(parse_messages([{"role": "user", "content": msg_wb_bench}]))
+        self.assertEqual(out_swap["actions"][0]["type"], "move")
+        self.assertEqual(out_swap["actions"][0]["index"], 1)
+        self.assertEqual(out_swap["actions"][0]["to_zone"], "front")
+        self.assertEqual(out_swap["actions"][0]["to_index"], 1)
+
+        # 5) 一旦拿到采购专员 + 5 费锚点，无缝升级到 ROLL_JADE_3STAR
+        msg_upgrade = (
+            base_facts
+            + "- 投资策略 采购专员•金(2-3 拿到):每7次刷新。\n"
+            + "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 2-3,小队生命 80,金币 30,等级 6,经验 0/30,上场 2/6\n"
+            "- 前台:1号 白厄 1星(5费、前后台)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台)\n"
+            "- 备战席:1号(空);2号(空)\n"
+            "商店(刷新2金币):1号 白露(1金币)\n"
+        )
+        sm.decide(parse_messages([{"role": "user", "content": msg_upgrade}]))
+        self.assertTrue(sm.ctx.specialist_acquired)
+        self.assertEqual(sm.ctx.specialist_period, 7)
+        self.assertEqual(sm.ctx.phase, JadePhase.ROLL_JADE_3STAR)
 
 
 if __name__ == "__main__":

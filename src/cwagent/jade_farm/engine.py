@@ -9,7 +9,7 @@ from typing import Any
 
 from .config import JadeFarmConfig, load_config
 from .parser import parse_messages
-from .state_machine import JadeFarmStateMachine
+from .state_machine import JadeFarmStateMachine, JadePhase
 
 _LOCK = threading.RLock()
 _MACHINE: JadeFarmStateMachine | None = None
@@ -80,10 +80,13 @@ def wants_abandon() -> bool:
 
 
 def fast_start_skip_scout() -> bool:
-    """供 orchestrator/loop.py 查询：拿到采购专员前跳过开局全局侦察。"""
+    """供 orchestrator/loop.py 查询：选定开局环境前或重开中跳过开局全局侦察。"""
     with _LOCK:
         machine = get_machine()
-        return bool(machine.cfg.fast_start and not machine.ctx.specialist_acquired)
+        return bool(
+            machine.cfg.fast_start
+            and (machine.ctx.want_restart or machine.ctx.phase == JadePhase.REROLL_START)
+        )
 
 
 def mark_abandoned() -> None:

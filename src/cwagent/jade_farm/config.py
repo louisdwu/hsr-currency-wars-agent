@@ -27,22 +27,48 @@ class JadeFarmConfig:
     max_restarts: int = 999
     default_difficulty: str = "A6-1"  # 本策略运行默认难度（一律使用 A6-1）
 
-    # 开局投资环境偏好：严格模式下仅接受 strict_portals（默认仅彩虹时代可极大提升出采购专员•彩的概率）
-    require_preferred_portal: bool = True
-    preferred_portals: tuple[str, ...] = ("彩虹时代",)
-    # 非严格模式也可接受的高经济环境
-    acceptable_portals: tuple[str, ...] = (
+    # 开局投资环境偏好：不锁死彩虹时代，接受光环采购/提前登场/千星及高经济环境
+    require_preferred_portal: bool = False
+    preferred_portals: tuple[str, ...] = (
+        "光环采购",
+        "提前登场",
+        "千星商会概念股",
         "彩虹时代",
+    )
+    # 可接受的光环/千星/高经济环境（所有名称均来自官方 S2 knowledge.sqlite）
+    acceptable_portals: tuple[str, ...] = (
+        "光环采购",
+        "提前登场",
+        "千星商会概念股",
+        "彩虹时代",
+        "长线利好",
+        "二手市场",
+        "增发货币",
         "经济严重过热",
         "经济过热",
-        "长线利好",
         "刷刷刷",
+        "黄金时代",
+        "银•金•彩",
+        "头彩",
+        "联席决策",
+        "策略大师",
+        "召唤概念股",
+        "能量概念股",
+        "人才下沉",
+        "青梅牛马",
+        "深井角斗场",
+        "特权阶级",
+        "蓝钻贵族",
+        "红钻贵族",
+        "人才引进",
+        "英雄登场",
+        "过剩经费",
     )
 
-    # 投资策略目标
-    accept_gold_specialist: bool = False  # True 时也接受「采购专员•金」（每 7 刷触发）
-    restart_on_first_strategy_miss: bool = True  # 首次投资策略未出采购专员时立刻重开
-    restart_after_node_without_specialist: str = "2-2"  # 到该节点仍未拿到采购专员则重开（兜底，auto_restart 开启时）
+    # 投资策略目标（采购专员作为加速器，不再作为开局硬性重开门槛）
+    accept_gold_specialist: bool = True  # 同时接受「采购专员•金」（每 7 刷触发）
+    restart_on_first_strategy_miss: bool = False  # 1-3 未出采购专员不直接重开，先选最佳经济/光环卡
+    restart_after_node_without_specialist: str = ""  # 关闭 2-2 兜底重开，以水鸟+社交光环为真实门槛
 
     # 开局禁用条件（仅在 auto_restart 开启时触发重开）
     banned_companions: tuple[str, ...] = ("绷带猫",)
@@ -50,7 +76,7 @@ class JadeFarmConfig:
 
     # 过渡与主角光环
     transition_carry: str = "那刻夏"
-    max_spotlight_rerolls_plane1: int = 10  # 1 位面光环刷新上限，避免刷光本金
+    max_spotlight_rerolls_plane1: int = 16  # 1 位面重投入凹社交达人/社交大师（光环采购下自动提升至 >=22）
     restart_on_spotlight_miss: bool = True  # 主角光环缺水鸟或刷光预算未出社交光环时立刻重开
     max_spotlight_deploy_retries: int = 2  # 光环界面发现水鸟在备战席时，返回备战上场的最大次数
 

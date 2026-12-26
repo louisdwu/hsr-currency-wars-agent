@@ -1,11 +1,11 @@
 """三星翡翠速刷核心状态机。
 
-7 阶段流转：
-1. REROLL_START：开局检查投资环境、禁用奇遇伙伴/词条、采购专员策略；不满足且 auto_restart=True 时放弃重开。
-2. TRANSITION：前期那刻夏/低费强卡过渡、攒钱吃利息、购入知更鸟•晴歌。
-3. FIND_WATER_BIRD_SPOTLIGHT：给知更鸟•晴歌（绝非同谐鸟知更鸟）凹社交达人/社交大师光环。
-4. SURVIVE_FOR_5_COST：双条件齐备，拿保命/战力策略活到首个 5 费卡到手。
-5. ROLL_JADE_3STAR：核心阶段！任意 5 费卡放到备战席 1 号位，锁保护水鸟与翡翠，对轴刷新直达 3 星翡翠。
+7 阶段流转（光环优先 + 千星滚动漏斗）：
+1. REROLL_START：开局挑选光环/千星/高经济投资环境，检查禁用奇遇伙伴/词条；不满足且 auto_restart=True 时放弃重开。
+2. TRANSITION：选定开局环境后立即开启侦察，极简过渡保经济，提前购入千星成员与知更鸟•晴歌，1-4 起主动刷水鸟。
+3. FIND_WATER_BIRD_SPOTLIGHT：给知更鸟•晴歌（绝非同谐鸟知更鸟）重投入凹社交达人/社交大师光环（光环采购下提升上限）。
+4. SURVIVE_FOR_5_COST：拿到社交光环后（无论是否有采购专员）保持水鸟上场，囤千星成员、升 6/7 级、刷新滚雪球找翡翠与 5 费。
+5. ROLL_JADE_3STAR：采购专员 + 社交光环 + 5 费锚点齐备！锚点放备战席 1 号位，锁保护水鸟与翡翠，对轴刷新直达 3 星翡翠。
 6. MONEY_LOOP：3 星翡翠后接入 MoneyLoopPlanner（黑市投影仪 + 阿哈 + 6 千星倒转刷钱）。
 7. SIXTEEN_TRAITS：资金充足后接入 SixteenTraitsPlanner（财富宝钻 + 星徽/熔炉凑 16 羁绊）。
 """
@@ -366,25 +366,30 @@ class JadeFarmStateMachine:
                 self.ctx.phase = JadePhase.SURVIVE_FOR_5_COST
             return self.ctx.phase
 
+        if self.ctx.social_acquired and not self.ctx.specialist_acquired:
+            # 社交光环已到手：直接进入千星收集/升级/刷新滚雪球循环（拿到采购专员+5费锚点后无缝升级为 ROLL_JADE_3STAR）
+            self.ctx.phase = JadePhase.SURVIVE_FOR_5_COST
+            return self.ctx.phase
+
         if self.ctx.specialist_acquired and not self.ctx.social_acquired:
             self.ctx.phase = JadePhase.FIND_WATER_BIRD_SPOTLIGHT
             return self.ctx.phase
 
-        # 还没拿到采购专员（choice 界面若暂缺 node，沿用 last_node 避免阶段倒退回 reroll_start）
+        # 还没选定开局环境且仍在 1-1 时留在 REROLL_START；选定环境后立即转入 TRANSITION 恢复侦察
         eff_node = view.node or self.ctx.last_node
-        if eff_node in ("", "1-1"):
+        if not view.portal and eff_node in ("", "1-1"):
             self.ctx.phase = JadePhase.REROLL_START
         else:
             self.ctx.phase = JadePhase.TRANSITION
         return self.ctx.phase
 
     def _score_portal(self, card: ChoiceCard) -> int:
-        text = f"{card.title} {card.desc}"
+        text = norm_name(f"{card.title} {card.desc}")
         for idx, p in enumerate(self.cfg.preferred_portals):
-            if p in text:
+            if norm_name(p) in text:
                 return 1000 - idx * 10
         for idx, p in enumerate(self.cfg.acceptable_portals):
-            if p in text:
+            if norm_name(p) in text:
                 return 500 - idx * 10
         return 0
 
@@ -396,6 +401,15 @@ class JadeFarmStateMachine:
         score = 0
         if any(k in text for k in AVOID_KEYWORDS):
             score -= 200
+        # 主角光环 / 千星商会 / 刷新词条额外加权，无采购专员时也能选到最契合本策略的卡片
+        if "主角光环" in text:
+            score += 50
+        elif "光环" in text:
+            score += 30
+        if "千星商会" in text:
+            score += 40
+        if "刷新" in text:
+            score += 35
         if self.ctx.specialist_acquired:
             # 拿到采购专员后优先保命与战力
             for k in SURVIVE_KEYWORDS:
@@ -551,12 +565,17 @@ class JadeFarmStateMachine:
                 break
 
         if not has_social_card:
-            # 还在 1 位面且还有预算 → 刷新光环卡
-            if view.plane == 1 and self.ctx.spotlight_rerolls_used < self.cfg.max_spotlight_rerolls_plane1:
+            # 还在 1 位面且还有预算 → 刷新光环卡（光环采购下提升上限到至少 22 次）
+            max_rerolls = (
+                max(self.cfg.max_spotlight_rerolls_plane1, 22)
+                if "光环采购" in view.portal
+                else self.cfg.max_spotlight_rerolls_plane1
+            )
+            if view.plane == 1 and self.ctx.spotlight_rerolls_used < max_rerolls:
                 if view.gold is None or view.gold >= 1:
                     self.ctx.spotlight_rerolls_used += 1
                     rf_xy = SPOTLIGHT_REFRESH_LEFT if (self.ctx.spotlight_rerolls_used % 2 == 1) else SPOTLIGHT_REFRESH_RIGHT
-                    return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used})"}]}
+                    return {"actions": [{"type": "click", "x": rf_xy[0], "y": rf_xy[1], "reason": f"刷新光环卡寻找社交达人/社交大师 ({self.ctx.spotlight_rerolls_used}/{max_rerolls})"}]}
             if self.cfg.restart_on_spotlight_miss and self.cfg.auto_restart:
                 return self._return_spotlight_to_restart("光环卡未刷出社交达人/社交大师")
             return self._pause(f"光环卡未刷出社交达人/社交大师（已刷 {self.ctx.spotlight_rerolls_used} 次），请人工选择或等二位面重选")
@@ -609,6 +628,7 @@ class JadeFarmStateMachine:
         scored: list[tuple[int, int]] = []
         wb_owned = self._find_water_bird(view) is not None
         anchor_owned = self._find_five_cost_anchor(view) is not None
+        astro_names = {norm_name(r) for r in ASTROPOLIS_ROLES}
         board_full = (
             view.pop_cur is not None
             and view.pop_cap is not None
@@ -632,6 +652,8 @@ class JadeFarmStateMachine:
             if view.gold is not None and eff_cost > view.gold:
                 continue
             score = 0
+            n = norm_name(s.name)
+            total_equiv = view.count_copies_equiv(lambda u: norm_name(u.name) == n)
             # 翡翠永远最高优先级（未 3 星前）
             if is_jade(s.name) and not self.ctx.jade_3star_done:
                 score = 10000
@@ -644,11 +666,18 @@ class JadeFarmStateMachine:
                 JadePhase.ROLL_JADE_3STAR,
             ):
                 continue
-            # 知更鸟•晴歌必拿（至少 1 只，后期凑 3 星）
+            # 知更鸟•晴歌必拿（未拥有 5000；已拿到社交光环继续追 3 星 2500）
             elif is_water_bird(s.name):
-                score = 5000 if not wb_owned else (400 if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS) else 0)
-            # 首个 5 费锚点角色
-            elif is_five_cost_role(s.name, s.cost) and not anchor_owned:
+                if not wb_owned:
+                    score = 5000
+                elif self.ctx.social_acquired:
+                    score = 2500
+                elif phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
+                    score = 400
+                else:
+                    score = 0
+            # 首个 5 费锚点角色（有采购专员时最高优先拿锚点）
+            elif is_five_cost_role(s.name, s.cost) and not anchor_owned and self.ctx.specialist_acquired:
                 score = 4500
             elif phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
                 if is_aha(s.name):
@@ -656,22 +685,26 @@ class JadeFarmStateMachine:
                 elif s.stars >= 2 and s.cost is not None and s.cost <= 2:
                     # 6 千星套利：1 星价买高星卡卖钱
                     score = 2500 + s.stars * 200
-                elif norm_name(s.name) in {norm_name(n) for n in ASTROPOLIS_ROLES}:
+                elif n in astro_names:
                     score = 1200
-                elif norm_name(s.name) in {norm_name(n) for n in ELATION_ROLES}:
+                elif n in {norm_name(r) for r in ELATION_ROLES}:
                     score = 1000
-            elif phase in (JadePhase.REROLL_START, JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT, JadePhase.SURVIVE_FOR_5_COST):
-                # 拿到采购专员前只买翡翠/知更鸟•晴歌/5费锚点，避免过渡杂卡反复买卖亏经济
-                if not self.ctx.specialist_acquired:
-                    continue
-                n = norm_name(s.name)
-                total_equiv = view.count_copies_equiv(lambda u: norm_name(u.name) == n)
-                if n == norm_name(self.cfg.transition_carry):
+            elif phase == JadePhase.REROLL_START:
+                # 未选定开局环境前保持干净，不买过渡杂卡
+                continue
+            elif phase in (JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT, JadePhase.SURVIVE_FOR_5_COST):
+                # 保护并购入千星商会成员：社交光环到手后高优囤卡追 3 星，之前在未满人口或凑对子时拿
+                if n in astro_names:
+                    if self.ctx.social_acquired:
+                        score = 1500
+                    elif not board_full or total_equiv % 3 == 2:
+                        score = 900
+                elif n == norm_name(self.cfg.transition_carry):
                     # 过渡主 C 升到 2 星即停买；满人口时仅在金币健康或能直接合 2 星时买
                     if view.max_stars_of(lambda u: norm_name(u.name) == n) < 2 and (
                         not board_full or view.gold is None or view.gold >= 10 or total_equiv % 3 == 2
                     ):
-                        score = 900
+                        score = 850
                 elif not board_full and board_non_core < 2:
                     # 场上非核心不足 2 个且未满人口时才少量补过渡/保命卡，避免反复买卖亏经济
                     if any(n == norm_name(t) for t in TRANSITION_PREFERRED):
@@ -1045,11 +1078,18 @@ class JadeFarmStateMachine:
         if deploy_actions:
             return {"actions": deploy_actions}
 
-        # 2b) 找主角光环阶段若水鸟仍在备战席且满人口，将其与场上最低优先级非核心卡交换上场
-        if phase == JadePhase.FIND_WATER_BIRD_SPOTLIGHT:
+        # 2b) 主角光环前（1-4+）或社交光环已到手时，确保水鸟上场（满人口则与最低优先级非核心换位）
+        eff_node = view.node or self.ctx.last_node
+        nk = _node_key(eff_node)
+        want_wb_on_board = (
+            phase in (JadePhase.FIND_WATER_BIRD_SPOTLIGHT, JadePhase.SURVIVE_FOR_5_COST)
+            or (phase == JadePhase.TRANSITION and ((view.plane == 1 and nk >= (1, 4)) or view.plane >= 2))
+        )
+        if want_wb_on_board:
             wb = self._find_water_bird(view)
             board_has_wb = any(is_water_bird(u.name) for u in view.board_units())
             if wb is not None and wb.zone == "bench" and not board_has_wb:
+                astro_names = {norm_name(r) for r in ASTROPOLIS_ROLES}
                 swap_cands = [
                     u for u in view.board_units()
                     if not u.fixed
@@ -1058,7 +1098,7 @@ class JadeFarmStateMachine:
                     and not is_five_cost_role(u.name, u.cost)
                 ]
                 if swap_cands:
-                    swap_cands.sort(key=lambda u: (u.stars, u.cost or 1))
+                    swap_cands.sort(key=lambda u: (1 if (self.ctx.social_acquired and norm_name(u.name) in astro_names) else 0, u.stars, u.cost or 1))
                     victim = swap_cands[0]
                     return {
                         "actions": [
@@ -1068,7 +1108,7 @@ class JadeFarmStateMachine:
                                 "index": wb.index,
                                 "to_zone": victim.zone,
                                 "to_index": victim.index,
-                                "reason": f"主角光环前将 {WATER_BIRD} 与 {victim.name} 换位上场",
+                                "reason": f"确保 {WATER_BIRD} 在场触发光环，与 {victim.name} 换位上场",
                             }
                         ]
                     }
@@ -1080,21 +1120,25 @@ class JadeFarmStateMachine:
 
         # 4) 目标导向主动搜牌
         if self.cfg.enable_active_search:
-            if phase == JadePhase.FIND_WATER_BIRD_SPOTLIGHT and self.ctx.specialist_acquired and self._find_water_bird(view) is None:
-                nk = _node_key(view.node or self.ctx.last_node)
-                near_boss = (view.plane == 1 and nk >= (1, 6)) or view.plane >= 2
-                if near_boss:
-                    # 保留至少 2 金币给主角光环阶段刷社交光环
-                    reserve = 2
+            if phase in (JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT) and self._find_water_bird(view) is None:
+                hunt_wb = (view.plane == 1 and nk >= (1, 4)) or view.plane >= 2
+                if hunt_wb:
+                    # 保留光环刷新预算（光环采购下留 6 金，否则留 10 金）
+                    reserve = 6 if "光环采购" in view.portal else 10
                     can_roll = view.free_refreshes > 0 or (
                         view.gold is None or view.gold >= max(view.refresh_cost, self.cfg.min_gold_for_roll) + reserve
                     )
                     if can_roll:
-                        return {"actions": [{"type": "refresh", "reason": f"[find_water_bird_spotlight] 临近主角光环，主动刷新寻找 {WATER_BIRD}"}]}
+                        return {"actions": [{"type": "refresh", "reason": f"[{phase.value}] 临近主角光环，主动刷新寻找 {WATER_BIRD}（保留 {reserve} 金）"}]}
             elif phase == JadePhase.SURVIVE_FOR_5_COST:
                 if view.level is not None and view.level < self.cfg.prefer_level_before_roll:
                     if view.gold is None or view.gold >= 4 + self.cfg.min_gold_for_roll:
-                        return {"actions": [{"type": "buy_exp", "times": 1, "reason": f"[survive_for_5_cost] 主动升至 {self.cfg.prefer_level_before_roll} 级搜首个 5 费锚点"}]}
+                        reason = (
+                            f"[survive_for_5_cost] 升至 {self.cfg.prefer_level_before_roll} 级搜翡翠与千星成员"
+                            if not self.ctx.specialist_acquired
+                            else f"[survive_for_5_cost] 主动升至 {self.cfg.prefer_level_before_roll} 级搜首个 5 费锚点"
+                        )
+                        return {"actions": [{"type": "buy_exp", "times": 1, "reason": reason}]}
                 elif (
                     (view.level is not None and view.level >= self.cfg.prefer_level_before_roll)
                     or (view.gold is not None and view.gold >= 30)
@@ -1103,7 +1147,12 @@ class JadeFarmStateMachine:
                         view.gold is None or view.gold >= max(view.refresh_cost, self.cfg.min_gold_for_roll)
                     )
                     if can_roll:
-                        return {"actions": [{"type": "refresh", "reason": "[survive_for_5_cost] 主动刷新寻找首个 5 费锚点"}]}
+                        reason = (
+                            "[survive_for_5_cost] 靠社交光环每 2 刷保底千星成员与翡翠"
+                            if not self.ctx.specialist_acquired
+                            else "[survive_for_5_cost] 主动刷新寻找首个 5 费锚点"
+                        )
+                        return {"actions": [{"type": "refresh", "reason": reason}]}
 
         # 5) 若处于 3 星翡翠后的黑市/16羁绊阶段，输出当前规划提示
         if phase in (JadePhase.MONEY_LOOP, JadePhase.SIXTEEN_TRAITS):
@@ -1180,6 +1229,9 @@ class JadeFarmStateMachine:
                 continue
 
             n = norm_name(u.name)
+            # 社交光环到手后保护全部千星商会成员（用于持续滚雪球追 3 星）
+            if self.ctx.social_acquired and n in astro_names:
+                continue
             if in_loop:
                 # 后半程保留千星商会与欢愉卡用于凑 3 星；其他高星套利卡允许出售换钱
                 if n in astro_names or n in elation_names:

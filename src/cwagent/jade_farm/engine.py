@@ -82,9 +82,8 @@ def wants_abandon() -> bool:
 def fast_start_skip_scout() -> bool:
     """供 orchestrator/loop.py 查询：拿到采购专员前跳过开局全局侦察。"""
     with _LOCK:
-        if _MACHINE is None:
-            return False
-        return bool(_MACHINE.cfg.fast_start and not _MACHINE.ctx.specialist_acquired)
+        machine = get_machine()
+        return bool(machine.cfg.fast_start and not machine.ctx.specialist_acquired)
 
 
 def mark_abandoned() -> None:

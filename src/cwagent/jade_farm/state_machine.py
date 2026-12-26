@@ -184,6 +184,7 @@ class JadeFarmStateMachine:
                         "mark": pick.mark,
                         "reason": f"暂选「{pick.title}」进入备战后再按 Esc 退出重开：{reason}",
                     },
+                    {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                     {
                         "type": "click_text",
                         "text": "确认",
@@ -198,6 +199,7 @@ class JadeFarmStateMachine:
                     "text": pick.title,
                     "reason": f"暂选「{pick.title}」进入备战后再按 Esc 退出重开：{reason}",
                 },
+                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                 {
                     "type": "click_text",
                     "text": "确认",
@@ -437,12 +439,14 @@ class JadeFarmStateMachine:
             return {
                 "actions": [
                     {"type": "click", "mark": best.mark, "reason": f"选择投资环境：{best.title}"},
+                    {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                     {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
                 ]
             }
         return {
             "actions": [
                 {"type": "click_text", "text": best.title, "reason": f"选择投资环境：{best.title}"},
+                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                 {"type": "click_text", "text": "确认", "reason": "确认投资环境"},
             ]
         }
@@ -457,14 +461,21 @@ class JadeFarmStateMachine:
             is_specialist_augment(f"{c.title} {c.desc}", allow_gold=self.cfg.accept_gold_specialist)[0]
             for c in view.choices
         )
-        # 尚未拿到采购专员时，首次投资策略未出采购专员则立刻重开
-        if (
-            not self.ctx.specialist_acquired
-            and not has_specialist
-            and self.cfg.restart_on_first_strategy_miss
-            and self.cfg.auto_restart
-        ):
-            return self._enter_choice_to_restart(view, "首次投资策略未出采购专员")
+        # 尚未拿到采购专员时，首次投资策略未出采购专员：先用完各卡免费刷新，耗尽后再决定是否立刻重开
+        if not self.ctx.specialist_acquired and not has_specialist:
+            if view.strategy_refresh_marks:
+                rf_mark = view.strategy_refresh_marks[0]
+                return {
+                    "actions": [
+                        {
+                            "type": "click",
+                            "mark": rf_mark,
+                            "reason": f"首次投资策略未出采购专员，使用单卡免费刷新（当前 {len(view.strategy_refresh_marks)} 张可刷）",
+                        }
+                    ]
+                }
+            if self.cfg.restart_on_first_strategy_miss and self.cfg.auto_restart:
+                return self._enter_choice_to_restart(view, "首次投资策略（含免费刷新）未出采购专员")
 
         scored = sorted(view.choices, key=self._score_strategy, reverse=True)
         best = scored[0]
@@ -476,12 +487,14 @@ class JadeFarmStateMachine:
             return {
                 "actions": [
                     {"type": "click", "mark": best.mark, "reason": f"选择投资策略：{best.title}"},
+                    {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                     {"type": "click_text", "text": "确认", "reason": "确认投资策略"},
                 ]
             }
         return {
             "actions": [
                 {"type": "click_text", "text": best.title, "reason": f"选择投资策略：{best.title}"},
+                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
                 {"type": "click_text", "text": "确认", "reason": "确认投资策略"},
             ]
         }
@@ -637,6 +650,9 @@ class JadeFarmStateMachine:
                 elif norm_name(s.name) in {norm_name(n) for n in ELATION_ROLES}:
                     score = 1000
             elif phase in (JadePhase.REROLL_START, JadePhase.TRANSITION, JadePhase.FIND_WATER_BIRD_SPOTLIGHT, JadePhase.SURVIVE_FOR_5_COST):
+                # 拿到采购专员前只买翡翠/知更鸟•晴歌/5费锚点，避免过渡杂卡反复买卖亏经济
+                if not self.ctx.specialist_acquired:
+                    continue
                 n = norm_name(s.name)
                 total_equiv = view.count_copies_equiv(lambda u: norm_name(u.name) == n)
                 if n == norm_name(self.cfg.transition_carry):
@@ -907,7 +923,14 @@ class JadeFarmStateMachine:
             def key(u: UnitSlot) -> tuple[int, int, int, int]:
                 pos_ok = 0
                 if prefer_front:
-                    pos_ok = 2 if u.position in ("前台", "前后台") else (1 if not u.position else 0)
+                    if not is_water_bird(u.name) and u.position in ("前台", "前后台"):
+                        pos_ok = 2
+                    elif not is_water_bird(u.name) and not u.position:
+                        pos_ok = 1
+                    elif is_water_bird(u.name) and u.position in ("前台", "前后台"):
+                        pos_ok = 0
+                    else:
+                        pos_ok = -1
                 else:
                     pos_ok = 2 if u.position in ("后台", "前后台") else (1 if not u.position else 0)
                 p, st, co = self._deploy_priority(u)
@@ -939,7 +962,9 @@ class JadeFarmStateMachine:
                 break
             pool.sort(key=self._deploy_priority, reverse=True)
             chosen = pool[0]
-            if chosen.position == "后台" and empty_back:
+            if is_water_bird(chosen.name) and empty_back:
+                target = empty_back.pop(0)
+            elif chosen.position == "后台" and empty_back:
                 target = empty_back.pop(0)
             elif chosen.position == "前台" and empty_front:
                 target = empty_front.pop(0)
@@ -1468,6 +1493,13 @@ class JadeFarmStateMachine:
         ):
             shop_sig = tuple(s.name for s in view.shop if not s.empty)
             sig = f"{view.screen}:{norm_actions}:{view.gold}:{shop_sig}"
+        elif (
+            view.screen == "strategy_choice"
+            and view.strategy_refresh_marks
+            and len(actions) == 1
+            and actions[0].get("type") == "click"
+        ):
+            sig = f"{view.screen}:{norm_actions}:rf={tuple(view.strategy_refresh_marks)}"
         else:
             sig = f"{view.screen}:{norm_actions}"
         if sig == self.ctx.last_action_sig and view.screen == self.ctx.last_screen:

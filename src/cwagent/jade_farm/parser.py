@@ -99,6 +99,8 @@ class GameView:
     last_tool_text: str = ""
     tool_history: list[str] = field(default_factory=list)
     spotlight_reselect_left: int = 0
+    strategy_refreshes_left: list[int] = field(default_factory=list)
+    strategy_refresh_marks: list[int] = field(default_factory=list)
 
     def all_units(self) -> list[UnitSlot]:
         return [u for u in (*self.front, *self.back, *self.bench) if not u.empty and not u.is_item and u.name]
@@ -676,6 +678,21 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
             if m_lbl:
                 view.portal_refresh_left = int(m_lbl.group(1))
                 break
+
+    if view.screen == "strategy_choice":
+        card_refreshes = [
+            (int(m.group(1)), int(m.group(2)))
+            for m in re.finditer(r"第(\d+)张还剩\s*(\d+)\s*次", latest_text)
+        ]
+        if card_refreshes:
+            card_refreshes.sort(key=lambda kv: kv[0])
+            view.strategy_refreshes_left = [cnt for _idx, cnt in card_refreshes]
+        rf_marks = [
+            idx
+            for idx, label in sorted(view.marks.items())
+            if re.match(r"^刷新次数\s*[:：]?\s*[1-9]\d*$", label.strip())
+        ]
+        view.strategy_refresh_marks = rf_marks
 
     _parse_choices(latest_text, full_text, view)
 

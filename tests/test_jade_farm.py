@@ -133,8 +133,10 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertIn("analysis", ta)
         self.assertTrue(ta["analysis"])
         self.assertEqual(ta["actions"][0]["mark"], 5)
-        self.assertEqual(ta["actions"][1]["type"], "click_text")
-        self.assertEqual(ta["actions"][1]["text"], "确认")
+        self.assertEqual(ta["actions"][1]["type"], "wait")
+        self.assertAlmostEqual(ta["actions"][1]["seconds"], 0.35)
+        self.assertEqual(ta["actions"][2]["type"], "click_text")
+        self.assertEqual(ta["actions"][2]["text"], "确认")
 
         # 真实格式：有 1 次免费刷新时先刷新，不直接放弃重开
         msg_real_refresh = (
@@ -173,11 +175,13 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         sm_zero = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
         _, ta_zero = sm_zero.decide(view_zero)
         self.assertTrue(sm_zero.ctx.want_restart)
-        # 在 environment_choice 不能直接按 Esc：先随便选一张卡片 + 确认进备战
+        # 在 environment_choice 不能直接按 Esc：先随便选一张卡片 + 等待 + 确认进备战
         self.assertEqual(ta_zero["actions"][0]["type"], "click")
         self.assertEqual(ta_zero["actions"][0]["mark"], 4)
-        self.assertEqual(ta_zero["actions"][1]["type"], "click_text")
-        self.assertEqual(ta_zero["actions"][1]["text"], "确认")
+        self.assertEqual(ta_zero["actions"][1]["type"], "wait")
+        self.assertAlmostEqual(ta_zero["actions"][1]["seconds"], 0.35)
+        self.assertEqual(ta_zero["actions"][2]["type"], "click_text")
+        self.assertEqual(ta_zero["actions"][2]["text"], "确认")
 
         # 进到 prepare 后才按 Esc 弹 quit_dialog
         msg_prep = (
@@ -206,7 +210,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         sm_restart = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
         _, ta_r = sm_restart.decide(parse_messages([{"role": "user", "content": msg_bad}]))
         self.assertEqual(ta_r["actions"][0]["type"], "click")
-        self.assertEqual(ta_r["actions"][1]["text"], "确认")
+        self.assertEqual(ta_r["actions"][1]["type"], "wait")
+        self.assertAlmostEqual(ta_r["actions"][1]["seconds"], 0.35)
+        self.assertEqual(ta_r["actions"][2]["text"], "确认")
         self.assertTrue(sm_restart.ctx.want_restart)
 
         sm_pause = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False, require_preferred_portal=True))
@@ -251,7 +257,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         _, ta = sm.decide(view)
         self.assertTrue(sm.ctx.want_restart)
         self.assertEqual(ta["actions"][0]["mark"], 4)
-        self.assertEqual(ta["actions"][1]["text"], "确认")
+        self.assertEqual(ta["actions"][1]["type"], "wait")
+        self.assertAlmostEqual(ta["actions"][1]["seconds"], 0.35)
+        self.assertEqual(ta["actions"][2]["text"], "确认")
 
     def test_s19_trial_shop_and_empty_front_auto_deploy(self) -> None:
         # 真实 20261226-132904 S19 回放：彩虹时代 + 杨叔，商店含 [试用]，前台 0/4
@@ -268,12 +276,22 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertEqual(v1.shop[0].name, "那刻夏")
         self.assertEqual(v1.shop[4].name, "托帕&账账")
         self.assertTrue(v1.back[1].fixed)
+        # 未拿到采购专员前：不买过渡杂卡，直接把那刻夏拉上场填满前台，避免反复买卖亏经济与 empty_front 死循环
+        sm_pre = JadeFarmStateMachine()
+        _, ta_pre = sm_pre.decide(v1)
+        self.assertTrue(all(a["type"] == "move" for a in ta_pre["actions"]))
+        self.assertEqual(ta_pre["actions"][0]["to_zone"], "front")
+        self.assertEqual(ta_pre["actions"][0]["index"], 3)  # 那刻夏优先上场前台
+
+        # 拿到采购专员后：正常购入过渡主 C 与低费推荐卡
+        msg_buy_sp = "## 整局已知事实\n- 投资策略 采购专员•彩\n" + msg_buy
+        v_sp = parse_messages([{"role": "user", "content": msg_buy_sp}])
         sm = JadeFarmStateMachine()
-        _, ta1 = sm.decide(v1)
+        _, ta1 = sm.decide(v_sp)
         self.assertEqual([a["slot"] for a in ta1["actions"]], [1, 4, 5])
 
         # 买完后金币为 0 -> 下一轮自动把那刻夏拉上场填满前台，避免 empty_front 死循环
-        msg_dep = msg_buy.replace("金币 3,", "金币 0,").replace(
+        msg_dep = msg_buy_sp.replace("金币 3,", "金币 0,").replace(
             "1号 那刻夏[试用](1 金币);2号 灵砂[试用](1 金币);3号 灵砂[试用](1 金币);4号 那刻夏[试用](1 金币);5号 托帕&账账[试用](1 金币)",
             "1号(空);2号(空);3号(空);4号(空);5号(空)",
         )
@@ -290,6 +308,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         sm = JadeFarmStateMachine()
         _, ta = sm.decide(parse_messages([{"role": "user", "content": msg}]))
         self.assertEqual(ta["actions"][0]["mark"], 2)
+        self.assertEqual(ta["actions"][1]["type"], "wait")
+        self.assertAlmostEqual(ta["actions"][1]["seconds"], 0.35)
+        self.assertEqual(ta["actions"][2]["text"], "确认")
         # 不做乐观写入：必须等整局已知事实确认
         self.assertFalse(sm.ctx.specialist_acquired)
         self.assertEqual(sm.ctx.pending_strategy_pick, "采购专员•彩")
@@ -315,7 +336,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         self.assertTrue(sm.ctx.want_restart)
         self.assertIn("采购专员", sm.ctx.restart_reason)
         self.assertEqual(ta["actions"][0]["type"], "click")
-        self.assertEqual(ta["actions"][1]["text"], "确认")
+        self.assertEqual(ta["actions"][1]["type"], "wait")
+        self.assertAlmostEqual(ta["actions"][1]["seconds"], 0.35)
+        self.assertEqual(ta["actions"][2]["text"], "确认")
 
         # 进入备战后立刻按 Esc 放弃
         msg_prep = (
@@ -904,7 +927,9 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         prev = engine._MACHINE
         try:
             engine._MACHINE = None
-            self.assertFalse(engine.fast_start_skip_scout())
+            with mock.patch.object(engine, "load_config", return_value=JadeFarmConfig(fast_start=True)):
+                self.assertTrue(engine.fast_start_skip_scout())
+                self.assertIsNotNone(engine._MACHINE)
 
             sm = engine.reset_machine(JadeFarmConfig(fast_start=True))
             self.assertTrue(engine.fast_start_skip_scout())
@@ -1170,6 +1195,153 @@ class JadeFarmStateMachineTests(unittest.TestCase):
         # 在 MONEY_LOOP/SIXTEEN_TRAITS 允许卖掉非千星/非欢愉的 2 星套利卡（1号 飞霄），但绝不卖 2号 爻光
         sells = sm._plan_sell_useless_bench(v_300, JadePhase.SIXTEEN_TRAITS)
         self.assertEqual([a["index"] for a in sells], [1])
+
+    def test_strategy_choice_uses_free_refreshes_then_restarts(self) -> None:
+        # 真实 20261226-150343 step 18 格式回放
+        base_header = (
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "刷新:每张卡各自独立,第1张还剩 1 次、第2张还剩 1 次、第3张还剩 1 次;点击对应卡片下方的刷新按钮即可免费重随。\n"
+            "## 条目说明\n"
+            "- [投资策略] 利息上调:提高利息上限。\n"
+            "- [投资策略] 伟大征服:击败精英后获得金币。\n"
+            "- [投资策略] 本金充裕:立即获得金币。\n"
+        )
+        msg_3 = base_header + (
+            "## 截图标号\n"
+            "1=图例;2=利息上调;3=伟大征服;4=本金充裕;10=刷新次数1;11=刷新次数1;12=刷新次数1;13=确认\n"
+        )
+        v3 = parse_messages([{"role": "user", "content": msg_3}])
+        self.assertEqual(v3.strategy_refreshes_left, [1, 1, 1])
+        self.assertEqual(v3.strategy_refresh_marks, [10, 11, 12])
+
+        # 即便 max_screen_streak=2，连续刷新不同卡片也不得误触发熔断
+        sm = JadeFarmStateMachine(
+            JadeFarmConfig(auto_restart=True, restart_on_first_strategy_miss=True, max_screen_streak=2)
+        )
+        _, out1 = sm.decide(v3)
+        self.assertEqual(out1["actions"], [{"type": "click", "mark": 10, "reason": out1["actions"][0]["reason"]}])
+        self.assertFalse(sm.ctx.want_restart)
+
+        msg_2 = base_header + (
+            "## 截图标号\n"
+            "1=图例;2=快速部署;3=伟大征服;4=本金充裕;10=刷新次数0;11=刷新次数1;12=刷新次数1;13=确认\n"
+        )
+        v2 = parse_messages([{"role": "user", "content": msg_2}])
+        self.assertEqual(v2.strategy_refresh_marks, [11, 12])
+        _, out2 = sm.decide(v2)
+        self.assertEqual(out2["actions"][0]["type"], "click")
+        self.assertEqual(out2["actions"][0]["mark"], 11)
+        self.assertFalse(sm.ctx.want_restart)
+
+        msg_1 = base_header + (
+            "## 截图标号\n"
+            "1=图例;2=快速部署;3=稳步扩张;4=本金充裕;10=刷新次数0;11=刷新次数0;12=刷新次数1;13=确认\n"
+        )
+        v1 = parse_messages([{"role": "user", "content": msg_1}])
+        self.assertEqual(v1.strategy_refresh_marks, [12])
+        _, out3 = sm.decide(v1)
+        self.assertEqual(out3["actions"][0]["type"], "click")
+        self.assertEqual(out3["actions"][0]["mark"], 12)
+        self.assertFalse(sm.ctx.want_restart)
+
+        # 全部刷新次数变为 0（即使上方文字仍残留「还剩 1 次」），以实时标号为准，立即触发重开
+        msg_0 = (
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "刷新:每张卡各自独立,第1张还剩 1 次、第2张还剩 1 次、第3张还剩 1 次;点击对应卡片下方的刷新按钮即可免费重随。\n"
+            "## 条目说明\n"
+            "- [投资策略] 快速部署:回合开始获得经验。\n"
+            "- [投资策略] 稳步扩张:每回合额外获得金币。\n"
+            "- [投资策略] 强化武装:获得随机装备。\n"
+            "## 截图标号\n"
+            "1=图例;2=快速部署;3=稳步扩张;4=强化武装;10=刷新次数0;11=刷新次数0;12=刷新次数0;13=确认\n"
+        )
+        v0 = parse_messages([{"role": "user", "content": msg_0}])
+        self.assertEqual(v0.strategy_refresh_marks, [])
+        _, out4 = sm.decide(v0)
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertIn("免费刷新", sm.ctx.restart_reason)
+        self.assertEqual(out4["actions"][0]["type"], "click")
+        self.assertEqual(out4["actions"][0]["mark"], 2)
+        self.assertEqual(out4["actions"][1], {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"})
+        self.assertEqual(out4["actions"][2]["text"], "确认")
+
+        # 若刷新后命中采购专员•彩，停止刷新并立即选中 + 等待 + 确认
+        msg_hit = (
+            "## 当前界面\n"
+            "程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n"
+            "1=图例;2=快速部署;3=采购专员•彩;4=本金充裕;10=刷新次数0;11=刷新次数1;12=刷新次数1;13=确认\n"
+        )
+        sm_hit = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_on_first_strategy_miss=True))
+        _, out_hit = sm_hit.decide(parse_messages([{"role": "user", "content": msg_hit}]))
+        self.assertFalse(sm_hit.ctx.want_restart)
+        self.assertEqual(out_hit["actions"][0]["mark"], 3)
+        self.assertEqual(out_hit["actions"][1], {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"})
+        self.assertEqual(out_hit["actions"][2]["text"], "确认")
+
+    def test_no_clutter_buys_before_specialist_and_water_bird_backline_deploy(self) -> None:
+        # 1) 未拿到采购专员前：不买 那刻夏 / 托帕&账账 / 白露；仍买 知更鸟•晴歌 / 翡翠 / 5费锚点(白厄)
+        msg_clutter = (
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 10,等级 3,经验 0/4,上场 1/3\n"
+            "- 前台:1号 瓦尔特 1星(1费、前后台)\n"
+            "- 后台:1号(空)\n"
+            "- 备战席:1号(空)\n"
+            "商店(刷新2金币):1号 那刻夏(1金币);2号 托帕&账账(1金币);3号 白露(1金币);4号(空);5号(空)\n"
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        v_clutter = parse_messages([{"role": "user", "content": msg_clutter}])
+        self.assertEqual(sm._buy_priority_for_phase(v_clutter, JadePhase.REROLL_START), [])
+
+        msg_core = (
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 20,等级 3,经验 0/4,上场 1/3\n"
+            "- 前台:1号 瓦尔特 1星(1费、前后台)\n"
+            "- 后台:1号(空)\n"
+            "- 备战席:1号(空)\n"
+            "商店(刷新2金币):1号 那刻夏(1金币);2号 知更鸟•晴歌(2金币);3号 白厄(5金币);4号 翡翠(5金币);5号 托帕&账账(1金币)\n"
+        )
+        v_core = parse_messages([{"role": "user", "content": msg_core}])
+        self.assertEqual(sm._buy_priority_for_phase(v_core, JadePhase.REROLL_START), [4, 2, 3])
+
+        # 2) 前台为空时，优先把非水鸟角色（瓦尔特）放前台，把 知更鸟•晴歌 放后台
+        msg_deploy = (
+            "## 当前界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 5,等级 3,经验 0/4,上场 0/3\n"
+            "- 前台:1号(空);2号(空)\n"
+            "- 后台:1号(空);2号(空)\n"
+            "- 备战席:1号 知更鸟•晴歌 1星(2费、前后台);2号 娜塔莎 1星(1费、后台);3号 瓦尔特 1星(1费、前后台)\n"
+            "商店(刷新2金币):1号(空)\n"
+        )
+        _, out_dep = sm.decide(parse_messages([{"role": "user", "content": msg_deploy}]))
+        moves = [(a["index"], a["to_zone"]) for a in out_dep["actions"] if a["type"] == "move"]
+        self.assertEqual(moves[0], (3, "front"))  # 瓦尔特站前台
+        self.assertIn((1, "back"), moves)         # 知更鸟•晴歌站后台
+        self.assertIn((2, "back"), moves)         # 娜塔莎站后台
+
+    def test_wait_before_confirm_text_fallback_paths(self) -> None:
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        # environment_choice 无 mark 时也带 wait(0.35)
+        msg_env_nomark = (
+            "## 当前界面\n程序判断的界面类型:environment_choice\n"
+            "1. 彩虹时代:棱彩策略\n"
+        )
+        _, out_env = sm.decide(parse_messages([{"role": "user", "content": msg_env_nomark}]))
+        self.assertEqual(out_env["actions"][0]["type"], "click_text")
+        self.assertEqual(out_env["actions"][1], {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"})
+        self.assertEqual(out_env["actions"][2]["text"], "确认")
+
+        # _enter_choice_to_restart 无 mark 时也带 wait(0.35)
+        msg_bad_nomark = (
+            "## 当前界面\n程序判断的界面类型:strategy_choice\n"
+            "1. 利息上调:提高利息上限\n"
+        )
+        _, out_rst = sm.decide(parse_messages([{"role": "user", "content": msg_bad_nomark}]))
+        self.assertEqual(out_rst["actions"][0]["type"], "click_text")
+        self.assertEqual(out_rst["actions"][1], {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"})
+        self.assertEqual(out_rst["actions"][2]["text"], "确认")
 
 
 if __name__ == "__main__":

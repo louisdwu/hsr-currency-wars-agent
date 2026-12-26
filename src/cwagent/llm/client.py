@@ -217,6 +217,9 @@ def complete(profile: ModelEndpoint, system: str, messages: str | list[Message],
     from ..rulebot import complete_rulebot, is_rulebot_model
     if profile.format == "rulebot" or is_rulebot_model(profile.model):
         return complete_rulebot(profile.model, messages, tools, on_delta=on_delta)
+    from ..jade_farm import complete_jade_farm, is_jade_farm_model
+    if profile.format == "jade_farm" or is_jade_farm_model(profile.model):
+        return complete_jade_farm(profile.model, messages, tools, on_delta=on_delta)
     adapter = _ADAPTERS[profile.format]
     native = profile.tool_mode == "native"
     if tools and not native:

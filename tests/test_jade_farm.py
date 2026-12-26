@@ -1,0 +1,385 @@
+"""Tests for cwagent.jade_farm (BV1pcsE6QEAn 三星翡翠速刷 / 电表倒转 / 16 羁绊引擎)."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from cwagent.jade_farm import (  # noqa: E402
+    JadeFarmConfig,
+    JadeFarmStateMachine,
+    JadePhase,
+    MoneyLoopPlanner,
+    RefreshSyncTracker,
+    SixteenTraitsPlanner,
+    adapter,
+    engine,
+    is_jade_farm_model,
+    parse_messages,
+    verify_jade_guarantee,
+)
+from cwagent.jade_farm.knowledge import (  # noqa: E402
+    is_harmony_bird,
+    is_specialist_augment,
+    is_water_bird,
+)
+from cwagent.jade_farm.planners import is_protected_unit_name  # noqa: E402
+
+
+class JadeFarmKnowledgeAndSyncTests(unittest.TestCase):
+    def test_is_jade_farm_model(self) -> None:
+        self.assertTrue(is_jade_farm_model("cw-jade-farm"))
+        self.assertTrue(is_jade_farm_model("builtin:jade_farm"))
+        self.assertTrue(is_jade_farm_model("jade_farm"))
+        self.assertTrue(is_jade_farm_model("jade-farm"))
+        self.assertFalse(is_jade_farm_model("cw-rule-bot"))
+        self.assertFalse(is_jade_farm_model(None))
+
+    def test_bird_distinction_and_specialist_parsing(self) -> None:
+        self.assertTrue(is_water_bird("知更鸟•晴歌"))
+        self.assertTrue(is_water_bird("知更鸟·晴歌"))
+        self.assertFalse(is_water_bird("知更鸟"))
+        self.assertTrue(is_harmony_bird("知更鸟"))
+        self.assertFalse(is_harmony_bird("知更鸟•晴歌"))
+
+        self.assertEqual(is_specialist_augment("采购专员•彩", allow_gold=False), (True, 5))
+        self.assertEqual(is_specialist_augment("采购专员•金", allow_gold=False), (False, 0))
+        self.assertEqual(is_specialist_augment("采购专员•金", allow_gold=True), (True, 7))
+        self.assertEqual(is_specialist_augment("利息上调", allow_gold=True), (False, 0))
+
+    def test_unique_jade_guarantee(self) -> None:
+        res = verify_jade_guarantee(db_path=Path("/nonexistent/knowledge.sqlite"))
+        self.assertEqual(res["shared_trait_5_cost_roles"], ["翡翠"])
+        self.assertTrue(res["unique_jade_guaranteed"])
+
+    def test_sync_tracker_prismatic_toggle_hits_every_5(self) -> None:
+        tracker = RefreshSyncTracker(specialist_period=5, social_period=2)
+        wb_on_board = True
+        hits: list[int] = []
+        for step in range(1, 21):
+            adv = tracker.advise(
+                water_bird_on_board=wb_on_board,
+                has_five_cost_anchor=True,
+                allow_toggle=True,
+            )
+            if adv.action == "bench_water_bird_and_refresh":
+                wb_on_board = False
+                tracker.record_toggle()
+            elif adv.action == "deploy_water_bird_and_refresh":
+                wb_on_board = True
+                tracker.record_toggle()
+            res = tracker.record_refresh(
+                water_bird_on_board=wb_on_board,
+                has_five_cost_anchor=True,
+            )
+            if res["guaranteed_jade"]:
+                hits.append(step)
+        self.assertEqual(hits, [5, 10, 15, 20])
+        self.assertEqual(tracker.guaranteed_hits, 4)
+
+    def test_sync_tracker_gold_toggle_hits_every_7(self) -> None:
+        tracker = RefreshSyncTracker(specialist_period=7, social_period=2)
+        wb_on_board = True
+        hits: list[int] = []
+        for step in range(1, 22):
+            adv = tracker.advise(
+                water_bird_on_board=wb_on_board,
+                has_five_cost_anchor=True,
+                allow_toggle=True,
+            )
+            if adv.action == "bench_water_bird_and_refresh":
+                wb_on_board = False
+            elif adv.action == "deploy_water_bird_and_refresh":
+                wb_on_board = True
+            res = tracker.record_refresh(
+                water_bird_on_board=wb_on_board,
+                has_five_cost_anchor=True,
+            )
+            if res["guaranteed_jade"]:
+                hits.append(step)
+        self.assertEqual(hits, [7, 14, 21])
+
+    def test_sync_tracker_no_toggle_falls_back_to_lcm(self) -> None:
+        tracker = RefreshSyncTracker(specialist_period=5, social_period=2)
+        hits: list[int] = []
+        for step in range(1, 21):
+            res = tracker.record_refresh(
+                water_bird_on_board=True,
+                has_five_cost_anchor=True,
+            )
+            if res["guaranteed_jade"]:
+                hits.append(step)
+        self.assertEqual(hits, [10, 20])
+
+
+class JadeFarmStateMachineTests(unittest.TestCase):
+    def test_environment_choice_selects_rainbow_or_restarts(self) -> None:
+        msg_ok = (
+            "## 现在的界面\n程序判断的界面类型:environment_choice\n"
+            "## 截图标号\n1=经济过热;2=彩虹时代;3=长线利好\n"
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        tn, ta = sm.decide(parse_messages([{"role": "user", "content": msg_ok}]))
+        self.assertEqual(tn, "act")
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+
+        msg_bad = (
+            "## 现在的界面\n程序判断的界面类型:environment_choice\n"
+            "## 截图标号\n1=经济过热;2=轮岗;3=长线利好\n"
+        )
+        sm_restart = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, require_preferred_portal=True))
+        _, ta_r = sm_restart.decide(parse_messages([{"role": "user", "content": msg_bad}]))
+        self.assertEqual(ta_r["actions"][0]["type"], "key")
+        self.assertEqual(ta_r["actions"][0]["key"], "esc")
+        self.assertTrue(sm_restart.ctx.want_restart)
+
+        sm_pause = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False, require_preferred_portal=True))
+        _, ta_p = sm_pause.decide(parse_messages([{"role": "user", "content": msg_bad}]))
+        self.assertEqual(ta_p["actions"][0]["type"], "pause")
+
+    def test_strategy_choice_prioritizes_specialist(self) -> None:
+        msg = (
+            "## 现在的界面\n程序判断的界面类型:strategy_choice\n"
+            "## 截图标号\n1=利息上调;2=采购专员•彩;3=伟大征服\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, ta = sm.decide(parse_messages([{"role": "user", "content": msg}]))
+        self.assertEqual(ta["actions"][0]["mark"], 2)
+        self.assertTrue(sm.ctx.specialist_acquired)
+        self.assertEqual(sm.ctx.specialist_period, 5)
+
+    def test_banned_companion_triggers_restart_only_when_enabled(self) -> None:
+        msg = (
+            "## 整局已知事实\n奇遇伙伴:绷带猫\n"
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 1-1,小队生命 100,金币 10,等级 3,经验 0/4,上场 1/3\n"
+        )
+        sm1 = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True))
+        _, ta1 = sm1.decide(parse_messages([{"role": "user", "content": msg}]))
+        self.assertTrue(sm1.ctx.want_restart)
+        self.assertEqual(ta1["actions"][0]["type"], "key")
+
+        sm2 = JadeFarmStateMachine(JadeFarmConfig(auto_restart=False))
+        _, ta2 = sm2.decide(parse_messages([{"role": "user", "content": msg}]))
+        self.assertFalse(sm2.ctx.want_restart)
+        self.assertNotEqual(ta2["actions"][0]["type"], "pause")
+
+    def test_spotlight_choice_refuses_harmony_bird_and_picks_water_bird(self) -> None:
+        # 只有同谐鸟时暂停，防止误选
+        msg_wrong_bird = (
+            "## 现在的界面\n程序判断的界面类型:spotlight_choice\n"
+            "节点 1-7,小队生命 90,金币 30,等级 5,经验 0/20,上场 2/5\n"
+            "- 前台:1号 知更鸟 2星(2费、前台) (0.410,0.451)\n"
+            "- 后台:1号(空) (0.352,0.638)\n"
+            "1. 社交达人: 每刷新2次商店，必定出现1个与该角色任一羁绊相同的其他角色。\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, ta = sm.decide(parse_messages([{"role": "user", "content": msg_wrong_bird}]))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+        self.assertFalse(sm.ctx.social_acquired)
+
+        # 有水鸟知更鸟•晴歌 + 社交大师 -> 自动选中光环卡并拖入水鸟确认
+        msg_ok = (
+            "## 现在的界面\n程序判断的界面类型:spotlight_choice\n"
+            "节点 1-7,小队生命 90,金币 30,等级 5,经验 0/20,上场 2/5\n"
+            "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台) (0.352,0.638)\n"
+            "1. 社交大师: 每刷新2次商店，必定出现1个与该角色任一羁绊相同的其他角色。\n"
+            "2. 猛攻: 伤害提高。\n"
+        )
+        _, ta_ok = sm.decide(parse_messages([{"role": "user", "content": msg_ok}]))
+        types = [a["type"] for a in ta_ok["actions"]]
+        self.assertEqual(types, ["click", "drag", "click"])
+        self.assertTrue(sm.ctx.social_acquired)
+
+    def test_roll_jade_moves_anchor_toggles_water_bird_and_buys_jade(self) -> None:
+        base_facts = (
+            "## 整局已知事实\n"
+            "投资环境: 彩虹时代\n"
+            "投资策略: 采购专员•彩\n"
+            "主角光环: 知更鸟•晴歌 → 社交达人\n"
+        )
+        # 1) 5 费卡在后台 -> 先移到备战席 1 号位
+        msg_move = base_facts + (
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 3-2,小队生命 60,金币 80,等级 6,经验 0/30,上场 3/6\n"
+            "- 前台:1号 白厄 1星(5费、前后台) (0.410,0.451)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台) (0.352,0.638)\n"
+            "- 备战席:1号(空);2号(空);3号(空)\n"
+            "商店(刷新2金币):1号 那刻夏(1金币);2号(空);3号(空);4号(空);5号(空)\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, ta1 = sm.decide(parse_messages([{"role": "user", "content": msg_move}]))
+        self.assertEqual(sm.ctx.phase, JadePhase.ROLL_JADE_3STAR)
+        self.assertEqual(ta1["actions"][0]["type"], "move")
+        self.assertEqual(ta1["actions"][0]["to_zone"], "bench")
+        self.assertEqual(ta1["actions"][0]["to_index"], 1)
+
+        # 2) 5 费卡已在 bench[1]，周期未对齐 -> 撤水鸟到 bench[2]（避开 1 号位）并刷新 1 次
+        msg_aligned_step = base_facts + (
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 3-2,小队生命 60,金币 80,等级 6,经验 0/30,上场 2/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+            "- 后台:1号 知更鸟•晴歌 1星(2费、前后台) (0.352,0.638)\n"
+            "- 备战席:1号 白厄 1星(5费、前后台);2号(空);3号(空)\n"
+            "商店(刷新2金币):1号 那刻夏(1金币);2号(空);3号(空);4号(空);5号(空)\n"
+        )
+        _, ta2 = sm.decide(parse_messages([{"role": "user", "content": msg_aligned_step}]))
+        self.assertEqual([a["type"] for a in ta2["actions"]], ["move", "refresh"])
+        self.assertEqual(ta2["actions"][0]["to_index"], 2)
+
+        # 3) 商店刷出翡翠 -> 立即买下！
+        msg_jade_in_shop = base_facts + (
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 3-2,小队生命 60,金币 78,等级 6,经验 0/30,上场 2/6\n"
+            "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+            "- 后台:1号(空) (0.352,0.638)\n"
+            "- 备战席:1号 白厄 1星(5费、前后台);2号 知更鸟•晴歌 1星(2费、前后台);3号(空)\n"
+            "商店(刷新2金币):1号 帕姆王(5金币);2号 翡翠(5金币);3号 白厄(5金币);4号(空);5号(空)\n"
+        )
+        _, ta3 = sm.decide(parse_messages([{"role": "user", "content": msg_jade_in_shop}]))
+        self.assertEqual(ta3["actions"][0]["type"], "buy")
+        self.assertEqual(ta3["actions"][0]["slot"], 2)
+
+    def test_buy_skips_harmony_bird_during_jade_setup(self) -> None:
+        msg = (
+            "## 整局已知事实\n投资策略: 采购专员•彩\n"
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 1-4,小队生命 90,金币 20,等级 4,经验 0/12,上场 2/4\n"
+            "- 前台:1号 那刻夏 1星(1费、前台)\n- 后台:1号(空)\n- 备战席:1号(空)\n"
+            "商店(刷新2金币):1号 知更鸟(2金币);2号 知更鸟•晴歌(2金币);3号(空);4号(空);5号(空)\n"
+        )
+        sm = JadeFarmStateMachine()
+        _, ta = sm.decide(parse_messages([{"role": "user", "content": msg}]))
+        bought_slots = [a["slot"] for a in ta["actions"] if a["type"] == "buy"]
+        self.assertEqual(bought_slots, [2])
+
+    def test_unknown_screen_and_protected_units(self) -> None:
+        sm = JadeFarmStateMachine()
+        msg = "## 现在的界面\n程序判断的界面类型:totally_unknown_modal\n"
+        _, ta = sm.decide(parse_messages([{"role": "user", "content": msg}]))
+        self.assertEqual(ta["actions"][0]["type"], "pause")
+
+        self.assertTrue(is_protected_unit_name("翡翠", jade_3star_done=False, rolling_jade=True))
+        self.assertTrue(is_protected_unit_name("知更鸟•晴歌", jade_3star_done=False, rolling_jade=True))
+        self.assertTrue(is_protected_unit_name("白厄", jade_3star_done=False, rolling_jade=True, anchor_name="白厄"))
+        self.assertFalse(is_protected_unit_name("知更鸟•晴歌", jade_3star_done=True, rolling_jade=False))
+        self.assertFalse(is_protected_unit_name("那刻夏", jade_3star_done=False, rolling_jade=True, anchor_name="白厄"))
+
+    def test_money_loop_and_sixteen_traits_planners(self) -> None:
+        msg = (
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 3-4,小队生命 70,金币 180,等级 9,经验 0/80,上场 12/12\n"
+            "- 前台:1号 托帕&账账 3星(1费、前后台);2号 真珠 3星(1费、后台);3号 星神★阿哈 1星(7费、前台)\n"
+            "- 后台:1号 翡翠 3星(5费、后台);2号 知更鸟•晴歌 3星(2费、前后台);3号 爻光 3星(3费、后台);4号 砂金•戏浪 3星(4费、前台)\n"
+            "- 备战席:1号 火花 3星(1费、前后台)\n"
+            "装备栏:1号 财富宝钻(宝钻);2号 红钻(钻石);3号 蓝钻(钻石);4号 千星商会星徽(星徽)\n"
+            "道具栏:1号 完美投影仪×2;2号 冶金炉×1\n"
+        )
+        view = parse_messages([{"role": "user", "content": msg}])
+        lp = MoneyLoopPlanner().plan(view)
+        self.assertTrue(lp.has_6_astropolis)
+        self.assertEqual(lp.stage, "infinite_arbitrage")
+        self.assertEqual(lp.aha_cost_hint, 7)
+
+        tp = SixteenTraitsPlanner(JadeFarmConfig()).plan(view)
+        self.assertTrue(tp.need_more_diamonds)
+        self.assertEqual(tp.wealth_diamond_count, 1)
+        self.assertEqual(tp.red_diamonds, 1)
+        self.assertEqual(tp.blue_diamonds, 1)
+        self.assertEqual(tp.furnaces, 1)
+        self.assertIn("千星商会星徽", tp.emblems)
+
+    def test_restart_on_node_deadline_without_specialist(self) -> None:
+        msg = (
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 2-3,小队生命 80,金币 20,等级 5,经验 0/20,上场 3/5\n"
+            "- 前台:1号 那刻夏 2星(1费、前台)\n- 后台:1号(空)\n- 备战席:1号(空)\n"
+        )
+        sm = JadeFarmStateMachine(JadeFarmConfig(auto_restart=True, restart_after_node_without_specialist="2-2"))
+        _, ta = sm.decide(parse_messages([{"role": "user", "content": msg}]))
+        self.assertTrue(sm.ctx.want_restart)
+        self.assertEqual(ta["actions"][0]["type"], "key")
+
+    def test_streak_circuit_breaker(self) -> None:
+        sm = JadeFarmStateMachine(JadeFarmConfig(max_screen_streak=3))
+        msg = (
+            "## 现在的界面\n程序判断的界面类型:prepare\n"
+            "节点 1-2,小队生命 100,金币 10,等级 3,经验 0/4,上场 1/3\n"
+        )
+        view = parse_messages([{"role": "user", "content": msg}])
+        acts = [sm.decide(view)[1]["actions"][0]["type"] for _ in range(4)]
+        self.assertEqual(acts[-1], "pause")
+
+    def test_log_rotation_and_concurrency(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_p = Path(td) / "jade_farm.log"
+            log_p.write_bytes(b"x" * 128)
+            engine._log("hello", log_path=log_p)
+            with mock.patch.object(engine, "_MAX_LOG_BYTES", 64):
+                engine._log("rotated", log_path=log_p)
+            self.assertTrue((Path(td) / "jade_farm.log.1").exists())
+
+        engine.reset_machine(JadeFarmConfig(auto_restart=False))
+        msg = [{"role": "user", "content": "## 现在的界面\n程序判断的界面类型:difficulty\n## 截图标号\n1=开始对局\n"}]
+        errs: list[Exception] = []
+
+        def worker() -> None:
+            try:
+                for _ in range(10):
+                    tn, ta = engine.decide(msg, [])
+                    assert tn == "act" and ta["actions"]
+            except Exception as exc:
+                errs.append(exc)
+
+        ts = [threading.Thread(target=worker) for _ in range(6)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(errs, [])
+
+    def test_adapter_complete_jade_farm_if_pydantic_available(self) -> None:
+        try:
+            from cwagent.llm.base import Message
+        except ModuleNotFoundError:
+            self.skipTest("pydantic not installed in this Python environment")
+
+        engine.reset_machine(JadeFarmConfig(auto_restart=False))
+        deltas: list[tuple[str, str]] = []
+        resp = adapter.complete_jade_farm(
+            "cw-jade-farm",
+            [Message(role="user", content="## 现在的界面\n程序判断的界面类型:difficulty\n## 截图标号\n1=开始对局\n")],
+            on_delta=lambda k, v: deltas.append((k, v)),
+        )
+        self.assertEqual(resp.tool_calls[0].name, "act")
+        self.assertTrue(any(k == "tool" for k, _ in deltas))
+
+    def test_llm_client_routes_jade_farm_if_pydantic_available(self) -> None:
+        try:
+            from cwagent.config import ModelEndpoint
+            from cwagent.llm.client import complete
+        except ModuleNotFoundError:
+            self.skipTest("pydantic not installed in this Python environment")
+
+        engine.reset_machine(JadeFarmConfig(auto_restart=False))
+        ep = ModelEndpoint(name="cw-jade-farm", format="jade_farm", model="cw-jade-farm")
+        resp = complete(
+            ep,
+            "sys",
+            "## 现在的界面\n程序判断的界面类型:difficulty\n## 截图标号\n1=开始对局\n",
+        )
+        self.assertTrue(resp.raw.get("in_process"))
+        self.assertEqual(resp.tool_calls[0].name, "act")
+
+
+if __name__ == "__main__":
+    unittest.main()

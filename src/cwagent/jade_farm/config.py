@@ -1,0 +1,117 @@
+"""三星翡翠速刷 / 电表倒转 / 16 羁绊专精引擎的配置模型。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+# 视频 BV1pcsE6QEAn 提供的原版阵容码
+VIDEO_16_TRAITS_CODE = (
+    "##/wENiB+fpZqML6WVmoM/n52lgU+ZqZ5VX5+jnmJvnZWcdH+eqJ9Zj5mapnWfoZyoWK+ZlaZvv5qlnVTPnJ+lht+cpZ8AAAX//////wP////JAAAAAYEBgQIFhwEAJtUBAAA=##"
+)
+VIDEO_REMAINING_8_TRAITS_CODE = (
+    "##/wENiB+blqRaJ6CbpFBXoJaiTzeWophmR5uWpHlnoJukanepoph1h6CboliWopiFrqmYdLWYW8SE1AAABf//////A////8kAAAAAAA==##"
+)
+
+
+@dataclass
+class JadeFarmConfig:
+    """运行配置；可在 data/jade_farm.yaml 覆盖。"""
+
+    # 自动重开开关：条件未达成时放弃并结算重开；遇到未识别界面始终暂停不乱点
+    auto_restart: bool = True
+    max_restarts: int = 50
+
+    # 开局投资环境偏好：严格模式下仅接受 strict_portals（默认仅彩虹时代可极大提升出采购专员•彩的概率）
+    require_preferred_portal: bool = True
+    preferred_portals: tuple[str, ...] = ("彩虹时代",)
+    # 非严格模式也可接受的高经济环境
+    acceptable_portals: tuple[str, ...] = (
+        "彩虹时代",
+        "经济严重过热",
+        "经济过热",
+        "长线利好",
+        "刷刷刷",
+    )
+
+    # 投资策略目标
+    accept_gold_specialist: bool = False  # True 时也接受「采购专员•金」（每 7 刷触发）
+    restart_after_node_without_specialist: str = "2-2"  # 到该节点仍未拿到采购专员则重开（auto_restart 开启时）
+
+    # 开局禁用条件（仅在 auto_restart 开启时触发重开）
+    banned_companions: tuple[str, ...] = ("绷带猫",)
+    banned_affixes: tuple[str, ...] = ("成长的烦恼", "融资危机")
+
+    # 过渡与主角光环
+    transition_carry: str = "那刻夏"
+    max_spotlight_rerolls_plane1: int = 10  # 1 位面光环刷新上限，避免刷光本金
+
+    # D 三星翡翠
+    min_level_for_jade_roll: int = 6  # 视频演示 6 级即可靠双 buff 保底出翡翠；升 7 更稳
+    prefer_level_before_roll: int = 6
+    target_jade_stars: int = 3
+    enable_bench_toggle_sync: bool = True  # 撤/放水鸟对齐 2 刷与 5/7 刷周期
+    anchor_bench_index: int = 1  # 采购专员读取备战席最左侧（1 号位）
+    min_gold_for_roll: int = 2  # 低于刷新费时停止刷新等待下回合
+
+    # 后半程规划器（电表倒转 + 16 羁绊）
+    enable_money_loop: bool = True
+    enable_16_traits: bool = True
+    target_max_pop: int = 13
+    lineup_code_16: str = VIDEO_16_TRAITS_CODE
+    lineup_code_extra_8: str = VIDEO_REMAINING_8_TRAITS_CODE
+
+    # 熔断与安全保护
+    max_screen_streak: int = 8
+    max_unknown_steps: int = 3
+
+    # 可选日志路径（空则使用 cwagent.paths.data_dir() / "jade_farm.log"）
+    log_path: str = ""
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> "JadeFarmConfig":
+        if not data:
+            return cls()
+        known: dict[str, Any] = {}
+        extra: dict[str, Any] = {}
+        tuple_fields = {
+            "preferred_portals",
+            "acceptable_portals",
+            "banned_companions",
+            "banned_affixes",
+        }
+        valid_fields = set(cls.__dataclass_fields__.keys()) - {"extra"}
+        for k, v in data.items():
+            if k not in valid_fields:
+                extra[k] = v
+                continue
+            if k in tuple_fields and isinstance(v, (list, tuple)):
+                known[k] = tuple(str(x) for x in v)
+            else:
+                known[k] = v
+        if extra:
+            known["extra"] = extra
+        return cls(**known)
+
+
+def default_config_path() -> Path | None:
+    try:
+        from .. import paths
+
+        return paths.data_dir() / "jade_farm.yaml"
+    except Exception:
+        return None
+
+
+def load_config(path: Path | None = None) -> JadeFarmConfig:
+    target = path if path is not None else default_config_path()
+    if target is None or not target.exists():
+        return JadeFarmConfig()
+    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return JadeFarmConfig()
+    return JadeFarmConfig.from_dict(raw)

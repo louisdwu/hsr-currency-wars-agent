@@ -332,6 +332,30 @@ class ProjectorFarmBlackMarketLoopTests(unittest.TestCase):
             self.assertEqual(cfg.open_market_xy, (0.3, 0.25))
 
 
+class ProjectorFarmLoopGuardTests(unittest.TestCase):
+    def test_loop_never_forces_ready_for_projector_farm(self) -> None:
+        try:
+            from types import SimpleNamespace
+            from cwagent.orchestrator import loop as loop_mod
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"loop dependencies not installed: {exc}")
+
+        def make_runner(fmt: str, model: str, turns: int = 8):
+            r = object.__new__(loop_mod.Runner)
+            r.brain = SimpleNamespace(endpoint=lambda _role: SimpleNamespace(format=fmt, model=model))
+            r.prepare_turns = turns
+            return r
+
+        pf = make_runner("openai", "cw-projector-farm", turns=8)
+        self.assertTrue(pf._is_projector_farm())
+        # 同一备战阶段可以无限轮买投影仪/复制阿哈，不会因 max_turns 触发「决策次数用完，直接出战」
+        self.assertGreaterEqual(pf._prepare_max_turns(), 100000)
+
+        normal = make_runner("openai", "gpt-4o", turns=8)
+        self.assertFalse(normal._is_projector_farm())
+        self.assertEqual(normal._prepare_max_turns(), 9)
+
+
 class ProjectorFarmAdapterTests(unittest.TestCase):
     def test_engine_decide_and_log_writes_log(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -1343,6 +1343,10 @@ class Runner:
 
         return getattr(profile, "format", None) == "projector_farm" or is_projector_farm_model(getattr(profile, "model", None))
 
+    def _prepare_max_turns(self) -> int:
+        """projector_farm 在同一备战阶段反复买投影仪/复制阿哈，不能用普通决策轮次上限强制出战。"""
+        return 1_000_000 if self._is_projector_farm() else self.prepare_turns + 1
+
     def _jade_farm_skip_scout(self) -> bool:
         if self._is_projector_farm():
             return True
@@ -2413,6 +2417,9 @@ class Runner:
         ep = self.episode
         if ep is not None and ep.turns >= ep.max_turns:
             if ep.screen == "prepare" and screen == "prepare":
+                if self._is_projector_farm():
+                    # 硬保护：本模式禁止进入战斗；万一轮次保护被触发也只暂停，绝不强制出战
+                    return self.finish(record, screen, [Action(type="pause", reason="projector_farm 禁止进入战斗，决策轮次达到保护上限已暂停")], boxes, sig)
                 if read_panel(boxes) is not None:
                     # 备战席道具选择面板开着时「出战」会被挡住, 先结束本回合让下一回合处理面板(受 STUCK_PAUSE 保护)
                     self.log(f"[{n}] 本备战阶段决策次数用完但道具选择面板开着,重置回合处理面板")
@@ -2537,7 +2544,7 @@ class Runner:
                       f"第 {STUCK_PAUSE} 次会暂停请人处理。)")
         if opening:
             ep = Episode(id=next(self._ids), key=key, screen=screen, node=self._node, role=role_of(screen),
-                         max_turns=self.prepare_turns + 1 if screen == "prepare" else OTHER_TURNS)   # 多一轮留给单独的出战
+                         max_turns=self._prepare_max_turns() if screen == "prepare" else OTHER_TURNS)   # 多一轮留给单独的出战
             self.episode = ep
             self._set_vision(ep, n, screen, frame.image, boxes, record)
             ep.cache_at = self.ledger.stable_len()    # 本局经历在第一条消息的最前面,只往后加

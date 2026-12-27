@@ -853,6 +853,8 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("非攻略/非目标羁绊卡原则上不买", pg)
             self.assertIn("初始发到手的角色 + 开局第一页商店（不要刷新！）", pg)
             self.assertIn("不要盲目锁死攻略", pg)
+            self.assertIn("红点/红框即表示站位摆错", pg)
+            self.assertIn("刻律德菈", pg)
 
             # trait_quest 按需挂载记忆时：compact 下保留 lookup memory，裁掉整段通用经验以省显存
             mem_sys = raw_sys.replace("## 规则卡", "## 通用经验\n一大段通用经验内容\n\n## 规则卡")

@@ -336,12 +336,12 @@ class TraitQuestStateMachine:
         lt = view.last_tool_text or ""
         for m_bx in re.finditer(r"从备战席\s*(\d+)\s*号的道具里拿[^\n]*(?:拿到|是空的)", lt):
             self.ctx.taken_boxes.add((view.node, int(m_bx.group(1))))
-        # 从工具执行结果里确认刚完成的星徽穿戴
+        # 从工具执行结果里确认刚完成的星徽穿戴（回执格式：「装备 2号 → 前台2号:星间旅人星徽 给了 那刻夏」）
         if "装备" in lt and "星徽" in lt:
             for t in self.cfg.active_targets():
                 spec = get_trait_spec(t.trait)
                 if spec and spec.emblem and spec.emblem in lt:
-                    m = re.search(r"给\s*([^\s(（]+)", lt)
+                    m = re.search(r"给了?\s*([^\s(（]+)", lt)
                     if m:
                         self.ctx.equipped_emblems.setdefault(t.trait, set()).add(norm_name(m.group(1)))
 
@@ -1117,7 +1117,7 @@ class TraitQuestStateMachine:
                 actions.append({"type": "buy", "slot": best.slot, "reason": f"购入缺失目标成员 {best.name} ({target.trait})"})
             return actions
 
-        if free_bench <= 0 or gold < cost:
+        if free_bench <= 1 or gold < cost:
             return []
         if prio < 55 and gold < reserve + cost:
             return []

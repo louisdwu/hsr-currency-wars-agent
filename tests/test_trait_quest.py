@@ -561,6 +561,26 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             _, args = sm.decide(v)
             self.assertNotIn(args["actions"][0]["type"], ("buy_exp", "refresh"))
 
+    def test_emblem_equip_receipt_parses_gave_to_unit_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("星间旅人", 6),), lock_target="星间旅人")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-2,小队生命 82,金币 10,等级 3,经验 0/4,上场 3/3\n"
+                "- 前台:1号 波提欧 1星(1费、前台) (0.410,0.451);2号 那刻夏 1星(1费、前台) (0.470,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n",
+                tool=(
+                    "## 执行结果\n"
+                    "- 装备 2号 → 前台2号:星间旅人星徽 给了 那刻夏\n"
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:prepare\n"
+                ),
+            )
+            sm.decide(v)
+            self.assertIn("那刻夏", sm.ctx.equipped_emblems.get("星间旅人", set()))
+            self.assertEqual(sm._board_trait_count(v, "星间旅人"), 2)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

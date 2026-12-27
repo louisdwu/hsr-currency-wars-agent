@@ -661,24 +661,43 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual((act["x"], act["y"]), (0.006, 0.011))
 
     def test_overlay_popups_dance_ranger_dragon_bond_garden_hack(self) -> None:
+        def _assert_no_mark_after_first(acts: list[dict]) -> None:
+            for a in acts[1:]:
+                self.assertNotIn("mark", a, f"非首项禁止使用 mark: {acts}")
+
         with tempfile.TemporaryDirectory() as tmp:
             sm = self._make_sm(tmp)
-            # 1) dance: 2名候选且确认灰色 -> 依次点击两张标号卡再点确认选择
+            # 1) dance: 实机混入「备战阶段」「后台区域」且官方条目含花火/大丽花 -> 逐个单点角色 mark，最后确认
             v_dance = _msg(
+                "## 条目说明\n"
+                "- [角色] 花火:2费\n"
+                "- [角色] 大丽花:3费\n"
                 "## 当前界面\n"
                 "程序判断的界面类型:dance\n"
                 "请选择2名共舞的角色\n"
                 "「确认选择」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
                 "## 截图标号\n"
-                "1=花火;2=大丽花;3=详情;4=确认选择\n"
+                "1=备战阶段;2=梦境交织;8=花火;9=大丽花;18=后台区域;19=确认选择\n"
             )
-            _, args = sm.decide(v_dance)
-            acts = args["actions"]
-            self.assertEqual(len(acts), 3)
-            self.assertEqual({acts[0]["mark"], acts[1]["mark"]}, {1, 2})
-            self.assertEqual(acts[2]["mark"], 4)
+            _, a1 = sm.decide(v_dance)
+            self.assertEqual(len(a1["actions"]), 1)
+            self.assertIn(a1["actions"][0]["mark"], {8, 9})
 
-            # 2) ranger: 选中候选并确认
+            _, a2 = sm.decide(v_dance)
+            self.assertEqual(len(a2["actions"]), 1)
+            self.assertIn(a2["actions"][0]["mark"], {8, 9})
+            self.assertNotEqual(a2["actions"][0]["mark"], a1["actions"][0]["mark"])
+
+            v_dance_ready = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:dance\n"
+                "## 截图标号\n"
+                "8=花火;9=大丽花;19=确认选择\n"
+            )
+            _, a3 = sm.decide(v_dance_ready)
+            self.assertEqual(a3["actions"][0]["mark"], 19)
+
+            # 2) ranger: 选中候选并确认（第 2 项不得使用 mark）
             v_ranger = _msg(
                 "## 当前界面\n"
                 "程序判断的界面类型:ranger\n"
@@ -686,10 +705,12 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 "1=波提欧;2=知更鸟;3=确认选择\n"
             )
             _, args_r = sm.decide(v_ranger)
+            _assert_no_mark_after_first(args_r["actions"])
             self.assertEqual(args_r["actions"][0]["type"], "click")
-            self.assertEqual(args_r["actions"][-1]["mark"], 3)
+            self.assertEqual(args_r["actions"][-1]["type"], "click_text")
+            self.assertEqual(args_r["actions"][-1]["text"], "确认选择")
 
-            # 3) dragon_bond: 优先目标羁绊（此处目标为连击/少女乐队，连击排第一）
+            # 3) dragon_bond: 优先目标羁绊（第 2 项不得使用 mark）
             v_db = _msg(
                 "## 当前界面\n"
                 "程序判断的界面类型:dragon_bond\n"
@@ -697,8 +718,9 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 "1=召唤;2=治疗;3=连击;4=反击;5=确认选择\n"
             )
             _, args_db = sm.decide(v_db)
+            _assert_no_mark_after_first(args_db["actions"])
             self.assertEqual(args_db["actions"][0]["mark"], 3)
-            self.assertEqual(args_db["actions"][1]["mark"], 5)
+            self.assertEqual(args_db["actions"][1]["text"], "确认选择")
 
             # 4) garden: 按奇美拉坐标选择输出词条更高的一张
             v_garden = _msg(
@@ -711,8 +733,9 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 "1=确认选择\n"
             )
             _, args_g = sm.decide(v_garden)
+            _assert_no_mark_after_first(args_g["actions"])
             self.assertEqual(args_g["actions"][0]["x"], 0.54)
-            self.assertEqual(args_g["actions"][1]["mark"], 1)
+            self.assertEqual(args_g["actions"][1]["text"], "确认选择")
 
             # 5) hack: 优先数据拷贝
             v_hack = _msg(
@@ -722,15 +745,17 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 "1=破解芯片;2=数据拷贝;3=确认选择\n"
             )
             _, args_h = sm.decide(v_hack)
+            _assert_no_mark_after_first(args_h["actions"])
             self.assertEqual(args_h["actions"][0]["mark"], 2)
-            self.assertEqual(args_h["actions"][1]["mark"], 3)
+            self.assertEqual(args_h["actions"][1]["text"], "确认选择")
 
-            # 6) clara_mod / privilege_choice / mentor / equipment_reward 不再暂停
+            # 6) clara_mod / privilege_choice / mentor / equipment_reward 不再暂停且后续项不用 mark
             for scr in ("clara_mod", "privilege_choice", "mentor", "equipment_reward"):
                 v_s = _msg(
                     f"## 当前界面\n程序判断的界面类型:{scr}\n## 截图标号\n1=选项A;2=确认选择\n"
                 )
                 _, args_s = sm.decide(v_s)
+                _assert_no_mark_after_first(args_s["actions"])
                 self.assertNotEqual(args_s["actions"][0]["type"], "pause", scr)
 
     def test_engine_record_result_and_all_done(self) -> None:

@@ -152,6 +152,7 @@ class QuestContext:
     taken_boxes: set[tuple[str, int]] = field(default_factory=set)
     full_equip_hosts: set[str] = field(default_factory=set)
     last_equip_host: str = ""
+    dance_clicked: set[str] = field(default_factory=set)
 
     def reset_run(self, *, keep_restarts: bool = True, reason: str = "") -> None:
         self.run_seq += 1
@@ -183,6 +184,7 @@ class QuestContext:
         self.taken_boxes.clear()
         self.full_equip_hosts.clear()
         self.last_equip_host = ""
+        self.dance_clicked.clear()
 
 
 class TraitQuestStateMachine:
@@ -818,16 +820,30 @@ class TraitQuestStateMachine:
         "详情", "查看详情", "确认", "确定", "确认选择", "确认更换", "取消", "返回", "返回备战界面",
         "收起", "展开", "出战", "商店", "刷新", "购买经验", "开启", "梦境交织", "奇兽花园",
         "巡海游侠", "双龙吟", "机心巧匠", "骇入效果", "从师", "选择装备", "特权赋予卡",
+        "备战阶段", "后台区域", "前台区域", "备战席",
         "连击", "召唤", "治疗", "追击", "持续伤害", "击破", "群攻", "欢愉", "反击", "能量",
         "小小巨人", "小小巨", "幻月游戏·愿力", "少女乐队", "开拓银轨", "星间旅人", "仙舟舰队",
         "云上五骁", "奇美拉", "选择奇美拉",
     ))
 
-    def _popup_confirm_action(self, view: GameView, *, fallback_xy: tuple[float, float] = (0.777, 0.555), reason: str = "确认选择") -> dict[str, Any]:
-        for pat in (r"^确认选择$", r"^确认更换$", r"^确认$", r"^确定$"):
-            m = view.mark_of(pat)
-            if m is not None:
-                return {"type": "click", "mark": m, "reason": reason}
+    def _popup_confirm_action(
+        self,
+        view: GameView,
+        *,
+        allow_mark: bool = False,
+        fallback_xy: tuple[float, float] = (0.777, 0.555),
+        reason: str = "确认选择",
+    ) -> dict[str, Any]:
+        """构造弹窗确认动作。框架限制一组操作中只有第 1 项可用 mark，后续项一律用 click_text / 坐标。"""
+        if allow_mark:
+            for pat in (r"^确认选择$", r"^确认更换$", r"^确认$", r"^确定$"):
+                m = view.mark_of(pat)
+                if m is not None:
+                    return {"type": "click", "mark": m, "reason": reason}
+        for raw in (view.marks or {}).values():
+            lbl = (raw or "").strip()
+            if lbl in ("确认选择", "确认更换", "确认", "确定"):
+                return {"type": "click_text", "text": lbl, "reason": reason}
         if any(k in view.raw_text for k in ("确认选择", "确认更换")):
             text = "确认更换" if "确认更换" in view.raw_text else "确认选择"
             return {"type": "click_text", "text": text, "reason": reason}
@@ -860,34 +876,47 @@ class TraitQuestStateMachine:
             cands.append((mid, lbl))
         return cands
 
+    def _role_overlay_candidates(self, view: GameView) -> list[tuple[int, str]]:
+        """针对选角色的叠加弹窗（dance/ranger/mentor），优先只保留官方条目或已知角色名，避免误点背景文字。"""
+        cands = self._overlay_candidates(view)
+        role_entries = {
+            norm_name(m.group(1))
+            for m in re.finditer(r"-\s*\[角色\]\s*([^:：\n]+)", view.raw_text or "")
+        }
+        if role_entries:
+            matched = [(mid, lbl) for mid, lbl in cands if norm_name(lbl) in role_entries]
+            if matched:
+                return matched
+        return cands
+
     def _handle_dance(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.776, 0.532), reason="确认梦境交织共舞")
         need_pick = ("请选择2名" in view.raw_text) or view.confirm_grey
         if not need_pick:
-            return {"actions": [confirm_act]}
-        cands = self._overlay_candidates(view)
+            return {"actions": [self._popup_confirm_action(view, allow_mark=True, fallback_xy=(0.776, 0.532), reason="确认梦境交织共舞")]}
+        cands = self._role_overlay_candidates(view)
         cands.sort(key=lambda item: (-self._popup_role_score(item[1], target), item[0]))
         if len(cands) >= 2:
-            pick = cands[:2]
-            return {
-                "actions": [
-                    {"type": "click", "mark": pick[0][0], "reason": f"梦境交织选择「{pick[0][1]}」"},
-                    {"type": "click", "mark": pick[1][0], "reason": f"梦境交织选择「{pick[1][1]}」"},
-                    confirm_act,
-                ]
-            }
-        # 未识别够 2 名标号时，直接使用实测双卡坐标（花火/大丽花弹窗）
+            # 每次只点 1 个 mark（避免同组操作第 2 项使用 mark 报错，也避免 click_text 点到棋盘同名角色）
+            remaining = [(mid, lbl) for mid, lbl in cands if lbl not in self.ctx.dance_clicked]
+            if remaining:
+                pick = remaining[0]
+                self.ctx.dance_clicked.add(pick[1])
+                return {"actions": [{"type": "click", "mark": pick[0], "reason": f"梦境交织选择「{pick[1]}」"}]}
+            # 两人都点过但仍灰着，尝试重新按确认或重选
+            self.ctx.dance_clicked.clear()
+            return {"actions": [self._popup_confirm_action(view, allow_mark=True, fallback_xy=(0.776, 0.532), reason="确认梦境交织共舞")]}
+        # 未识别够 2 名标号时，直接使用实测双卡坐标（不混用 mark）
         return {
             "actions": [
                 {"type": "click", "x": 0.483, "y": 0.331, "reason": "梦境交织选择第1名共舞角色"},
                 {"type": "click", "x": 0.607, "y": 0.331, "reason": "梦境交织选择第2名共舞角色"},
-                confirm_act,
+                self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.776, 0.532), reason="确认梦境交织共舞"),
             ]
         }
 
     def _handle_ranger(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.780, 0.530), reason="确认巡海游侠任命")
-        cands = self._overlay_candidates(view)
+        confirm_act = self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.780, 0.530), reason="确认巡海游侠任命")
+        cands = self._role_overlay_candidates(view)
         if cands:
             cands.sort(key=lambda item: (-self._popup_role_score(item[1], target), item[0]))
             best = cands[0]
@@ -895,7 +924,7 @@ class TraitQuestStateMachine:
         return {"actions": [{"type": "click", "x": 0.483, "y": 0.330, "reason": "巡海游侠任命第1名候选"}, confirm_act]}
 
     def _handle_garden(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.777, 0.555), reason="确认奇兽花园奇美拉")
+        confirm_act = self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.777, 0.555), reason="确认奇兽花园奇美拉")
         if "程序读到的奇美拉" in view.raw_text:
             chimeras = re.findall(
                 r"^\s*\d+\.\s*([^\s(]+)\s*\(([0-9.]+),([0-9.]+)\):(.+)$",
@@ -929,7 +958,7 @@ class TraitQuestStateMachine:
         return {"actions": [{"type": "click", "x": 0.330, "y": 0.372, "reason": "选择左侧奇美拉卡"}, confirm_act]}
 
     def _handle_hack(self, view: GameView) -> dict[str, Any]:
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.777, 0.555), reason="确认骇入效果")
+        confirm_act = self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.777, 0.555), reason="确认骇入效果")
         options = [
             (mid, (raw or "").strip())
             for mid, raw in sorted((view.marks or {}).items())
@@ -941,7 +970,7 @@ class TraitQuestStateMachine:
         return {"actions": [{"type": "click", "x": 0.680, "y": 0.375, "reason": "选择右侧骇入效果"}, confirm_act]}
 
     def _handle_dragon_bond(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.780, 0.550), reason="确认双龙吟羁绊")
+        confirm_act = self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.780, 0.550), reason="确认双龙吟羁绊")
         base_order = ["连击", "治疗", "召唤", "反击"]
         order = ([target.trait] + [x for x in base_order if x != target.trait]) if target.trait in base_order else base_order
         for b in order:
@@ -951,8 +980,8 @@ class TraitQuestStateMachine:
         return {"actions": [{"type": "click", "x": 0.610, "y": 0.330, "reason": "双龙吟选择羁绊卡"}, confirm_act]}
 
     def _handle_mentor(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.780, 0.550), reason="确认从师角色")
-        cands = self._overlay_candidates(view)
+        confirm_act = self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.780, 0.550), reason="确认从师角色")
+        cands = self._role_overlay_candidates(view)
         if cands:
             cands.sort(key=lambda item: (-self._popup_role_score(item[1], target), item[0]))
             best = cands[0]
@@ -962,7 +991,7 @@ class TraitQuestStateMachine:
     def _handle_simple_overlay(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
         pb = get_trait_playbook(target.trait)
         spec = get_trait_spec(target.trait)
-        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.777, 0.555), reason=f"确认{view.screen}")
+        confirm_act = self._popup_confirm_action(view, allow_mark=False, fallback_xy=(0.777, 0.555), reason=f"确认{view.screen}")
         cands = self._overlay_candidates(view)
         if cands:
             def _score_item(item: tuple[int, str]) -> tuple[int, int]:
@@ -990,7 +1019,7 @@ class TraitQuestStateMachine:
             if any(k in view.raw_text for k in ("确认选择", "确认更换", "确认")):
                 actions.append(confirm_act)
             return {"actions": actions}
-        return {"actions": [confirm_act]}
+        return {"actions": [self._popup_confirm_action(view, allow_mark=True, fallback_xy=(0.777, 0.555), reason=f"确认{view.screen}")]}
 
     # ── 备战阶段核心规划 ────────────────────────────────────────────────────
 
@@ -1724,6 +1753,8 @@ class TraitQuestStateMachine:
             self.ctx.pending_portal_confirm = False
         if view.screen != "spotlight_choice":
             self.ctx.spotlight_refreshes_done = 0
+        if view.screen != "dance":
+            self.ctx.dance_clicked.clear()
 
         target = self._update_target(view)
 

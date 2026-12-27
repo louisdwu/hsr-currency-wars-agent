@@ -29,19 +29,16 @@
 > 项目处于开发阶段:已能在 Windows 上全自动打完整局,识别和决策仍在持续改进,胜率不做保证。
 
 > [!IMPORTANT]
-> **当前分支说明(`custom/rulebot`)**:本分支基于上游 [64673a/hsr-currency-wars-agent](https://github.com/64673a/hsr-currency-wars-agent) 维护,额外内嵌了纯规则决策引擎 **`src/cwagent/rulebot/`**(进程内运行,无需额外端口或外部服务)。
+> **当前分支说明(`custom/rulebot`)**:本分支基于上游 [64673a/hsr-currency-wars-agent](https://github.com/64673a/hsr-currency-wars-agent) 维护,额外内嵌了三个进程内运行的纯规则模式(RuleBot、jade_farm、projector_farm),不调用外部模型、不消耗 token,也不需要额外端口或外部服务。详解见 [内置规则模式](#内置规则模式)。
 >
-> - **定位**:RuleBot 仅用于**给新账号打前面的低端局**(零 token 消耗);高难、高分段或更高胜率要求请直接使用 LLM(或通过 MCP 接入外部 agent)。
-> - **启用方式**:模型档案的 `format` 设为 `rulebot`,或 `model` 设为 `cw-rule-bot` / `builtin:rulebot` / `rulebot`。
-> - **专用刷钱模式**:`model` 设为 `cw-projector-farm` / `builtin:projector_farm` / `projector_farm`(或 `format` 设为 `projector_farm`)。适用于已拿到 3 星翡翠和星神★阿哈的对局：循环买黑市 `完美投影仪`(9 金 3 个) → 拖到阿哈复制 1 星复制体并卖掉 → 刷新黑市轮换商品，金币达到 `data/projector_farm.yaml` 的 `target_gold`(默认 1000)后暂停。黑市入口找不到标号时可在配置里写 `open_market_xy: [x, y]`。
 > - **与上游分离**:上游核心改动控制在极少数接入点(`config.py`、`llm/client.py`、`loop.py`、`entry.py`、`live.py`、`battle_watch.py`、`server/app.py`),通用修复会单独切分支向 `upstream/main` 提交 PR,排除 RuleBot 与个人脚本。
 > - **个人工具**:`scripts/start-cw-rulebot.bat`、`scripts/close_starrail.ps1`、`scripts/analyze_runs.py` 仅供本分支自用;含本机环境的运维文档仅保存在本地 `local/`(已忽略,不入库)。
-> - **测试**:`python -m unittest tests/test_rulebot.py -v`(不含 `pydantic` 时会跳过 2 项适配器集成测试)。
 
 ## 目录
 
 - [特性](#特性)
 - [工作原理](#工作原理)
+- [内置规则模式](#内置规则模式)
 - [运行要求](#运行要求)
 - [安装](#安装)
 - [快速开始](#快速开始)
@@ -86,6 +83,50 @@ flowchart LR
 - **执行**:界面操作由程序完成并校验结果,失败时重试或暂停,不占用模型的决策轮数。开晶矿用虚拟 Xbox 手柄。
 
 完整设计见 [docs/TECH_DESIGN.md](docs/TECH_DESIGN.md)。
+
+## 内置规则模式
+
+本分支在原有「内置模型 / 外部 agent」之外,内置了三个纯规则引擎,都作为模型档案的一种类型直接在 `cwagent serve` 进程里运行。启用方式相同:在 `config.yaml` 的模型档案里把模型 ID(`model`)写成下表的别名(或在设置页添加模型档案时填入对应模型 ID),然后在「对局」页选这个档案开局。配置覆盖文件都放在 `data/` 下,不写也能按默认值运行。
+
+| 模式 | 模型 ID(任选其一) | 适用场景 | 覆盖配置 |
+|---|---|---|---|
+| RuleBot | `cw-rule-bot` / `builtin:rulebot` / `rulebot` | 新账号打前面的低端局,常规对局全流程 | 无 |
+| 三星翡翠速刷(`jade_farm`) | `cw-jade-farm` / `builtin:jade_farm` / `jade_farm` / `jade-farm` | 从开局自动重开,一路刷到 3 星翡翠,并继续接电表倒转和 16 羁绊 | `data/jade_farm.yaml` |
+| 完美投影仪刷钱(`projector_farm`) | `cw-projector-farm` / `builtin:projector_farm` / `projector_farm` / `projector-farm` | 已拿到 3 星翡翠和星神★阿哈的对局,只做刷钱循环 | `data/projector_farm.yaml` |
+
+### RuleBot
+
+- 定位:给新账号打低端局,零 token 消耗。高难度、高分段或对胜率有更高要求时,请直接用 LLM 或通过 MCP 接入外部 agent。
+- 行为:接管常规对局的买卖、站位、装备、升级、三选一和界面导航,由内置规则直接给出每步操作,复用同一套感知与执行层。
+- 日志写在 `data/rulebot.log`。
+- 测试:`python -m unittest tests/test_rulebot.py -v`(不含 `pydantic` 时会跳过 2 项适配器集成测试)。
+
+### 三星翡翠速刷(jade_farm)
+
+- 定位:从空账号开局一路自动重开,凑齐三星翡翠阵容的完整流程;拿到 3 星翡翠后不退出对局,继续接电表倒转刷钱和 16 羁绊。
+- 八个阶段:
+  1. 开局挑选光环 / 千星 / 高经济投资环境,检查是否出现禁用的奇遇伙伴或怪物词条;不满足且开启自动重开时放弃结算并重开(默认难度 `A6-1`)。
+  2. 选定环境后极简过渡保经济,提前买千星成员和过渡角色知更鸟•晴歌,过渡期主动刷水鸟。
+  3. 2-9 之前交给内置 G1 规则引擎打战力与经济,水鸟出现就顺手买(幕后茶歇一律选右侧回血)。
+  4. 2-9 首领前的主角光环界面给知更鸟•晴歌重投入,凹社交达人 / 社交大师光环。
+  5. 拿到社交光环后保持水鸟上场,囤千星成员、升到 6/7 级,刷新滚雪球找翡翠与 5 费。
+  6. 采购专员 + 社交光环 + 5 费锚点齐备后,对着刷新周期对轴刷到 3 星翡翠。
+  7. 3 星翡翠后接电表倒转刷钱(黑市完美投影仪 + 阿哈 + 千星)。
+  8. 资金充足后凑 16 羁绊收尾。
+- 遇到无法识别的界面会暂停而不是乱点;日志和按局摘要写在 `data/jade_farm/`。
+- 常用配置(`data/jade_farm.yaml`,都需要时再建):`auto_restart`、`default_difficulty`、`preferred_portals` / `acceptable_portals`、`banned_companions` / `banned_affixes`、`target_jade_stars` 等,字段含义见 `src/cwagent/jade_farm/config.py` 的注释。
+
+### 完美投影仪刷钱(projector_farm)
+
+- 定位:接手已有 3 星翡翠和星神★阿哈的对局,循环刷金币;金币达到 `target_gold`(默认 1000,游戏金币上限)后暂停。
+- 循环流程:
+  1. 备战阶段道具栏有「完美投影仪」时,拖到场上星神★阿哈身上(优先高费),生成 1 星复制体。
+  2. 卖掉备战席上的 1 星阿哈复制体换钱(5 费阿哈 = 5 金,7 费 = 7 金)。
+  3. 投影仪用完后打开黑市,买「完美投影仪」(9 金 3 个)。
+  4. 之后再进黑市点「刷新轮换商品」补货,金币不足一包时关闭黑市回备战复制,循环到目标金币。
+- 黑市入口是「黑市主理人」羁绊右侧图标、没有文字标号时,默认使用换算坐标;点不到可在 `data/projector_farm.yaml` 写 `open_market_xy: [x, y]`(归一化坐标)覆盖。
+- 刷新花费上限可用 `max_refresh_spend_per_cycle` 控制(默认 0 不限制,达到上限只关黑市回备战、不暂停)。
+- 同一节点黑市与备战来回切换不计入防卡死;拖拽失败次数或同屏重复动作超过上限会暂停。日志写在 `data/projector_farm/`。
 
 ## 运行要求
 

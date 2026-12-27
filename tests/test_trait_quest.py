@@ -470,6 +470,29 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             # 跳过备战席上已上场的星期日/白露，选知更鸟
             self.assertEqual(act["index"], 1)
 
+    def test_prepare_clears_bench_overflow_before_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "- 界面提示「备战席已满」:多出来的角色暂放在「出战」按钮左边,这时点出战不会开始战斗。\n"
+                "节点 1-9,小队生命 35,金币 0,等级 7,经验 16/52,上场 7/7\n"
+                "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+                "- 备战席:1号 波提欧 1星(1费、前台) (0.229,0.845);2号 桂乃芬 1星(1费、前后台) (0.293,0.845);3号 白露 1星(2费、后台) (0.358,0.845);4号 星期日 1星(2费、前后台) (0.424,0.845);5号 镜流 1星(3费、前后台) (0.489,0.845);6号 刻律德菈 1星(1费、后台) (0.553,0.845);7号 长夜月 1星(1费、前后台) (0.619,0.845);8号 赛飞儿 1星(1费、后台) (0.684,0.845);9号 瓦尔特 1星(1费、前后台) (0.749,0.845)\n",
+                tool=(
+                    "## 执行结果\n"
+                    "- 出战:没有出战:游戏提示「备战席已满」,多出来的角色暂放在「出战」按钮左边\n"
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:prepare\n"
+                ),
+            )
+            _, args = sm.decide(v)
+            act = args["actions"][0]
+            self.assertEqual(act["type"], "sell")
+            self.assertEqual(act["zone"], "bench")
+            self.assertIn(act["index"], (1, 2, 7, 8, 9))
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

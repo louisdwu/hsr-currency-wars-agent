@@ -1207,7 +1207,49 @@ class TraitQuestStateMachine:
             return {"type": "sell", "zone": victim.zone, "index": victim.index, "reason": f"出售 {victim.name} 凑整吃利息"}
         return None
 
+    def _plan_clear_bench_overflow(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+        """备战席已满且存在暂放角色时，点「出战」会被游戏永久拦截；优先出售非目标备战席角色腾格。"""
+        lt = view.last_tool_text or ""
+        rt = view.raw_text or ""
+        removed_m = re.search(r"\(相比上一轮已移除:([^)]*)\)", lt)
+        removed_overflow = bool(removed_m and "备战席已满" in removed_m.group(1))
+        overflow = (
+            ("备战席已满" in lt and not removed_overflow)
+            or ("界面提示「备战席已满」" in rt and not removed_overflow and len(view.bench_units()) >= 9)
+        )
+        if not overflow:
+            return None
+        victim = self._sell_victim(view, target, allow_board=False)
+        if victim is not None:
+            return {
+                "type": "sell",
+                "zone": victim.zone,
+                "index": victim.index,
+                "reason": f"备战席已满阻塞出战，出售 {victim.name} 腾出空位",
+            }
+        # 备战席全是目标成员时，出售一个场上已有同名拷贝的最低星/最低费重复卡
+        board_norms = {norm_name(u.name) for u in view.board_units() if u.name}
+        dups = [
+            u for u in view.bench_units()
+            if u.name and not u.is_item and not u.fixed and norm_name(u.name) in board_norms
+        ]
+        if dups:
+            dups.sort(key=lambda u: (u.stars, u.cost or 1))
+            v = dups[0]
+            return {
+                "type": "sell",
+                "zone": v.zone,
+                "index": v.index,
+                "reason": f"备战席已满阻塞出战，出售重复卡 {v.name} 腾出空位",
+            }
+        return None
+
     def _prepare(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        # 0) 备战席已满阻塞出战时，第一时间卖一张非目标备战席角色腾格（防止 ready 无限失败）
+        clr = self._plan_clear_bench_overflow(view, target)
+        if clr is not None:
+            return {"actions": [clr]}
+
         # 1) 开启备战席道具箱（如简易武装箱、星徽秘典）
         box = self._plan_open_box(view)
         if box is not None:

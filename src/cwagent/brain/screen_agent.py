@@ -574,7 +574,8 @@ class ScreenAgent:
     def _relevant(self, book, boxes: list[TextBox], names: list[str] | None, *,
                   plane: int | None = None, screen: str = "prepare",
                   role_levels: dict[str, str] | None = None,
-                  field_roles: set[str] | None = None) -> list[str]:
+                  field_roles: set[str] | None = None,
+                  compact: bool = False) -> list[str]:
         """当前相关的条目(设计文档 6.2):
         - prepare / supply / 专属商店:界面条目(角色按 role_levels 分级发送)+ 场上角色羁绊和凑到最低档的羁绊
           + kept(环境/策略/光环/装备/道具) + 笔记提到的角色和装备;
@@ -606,7 +607,9 @@ class ScreenAgent:
                     take(e)
             for e in self._link_for_screen(names or [], screen):
                 if e.kind != "traits":
-                    take(e)
+                    take(e, text_override=self._brief_role_entry(e) if (compact and e.kind == "roles") else None,
+                         key_suffix="#brief" if (compact and e.kind == "roles") else "",
+                         level="brief" if (compact and e.kind == "roles") else "full")
             return out
 
         if screen in ("spotlight_choice", "spotlight_replace"):
@@ -628,6 +631,8 @@ class ScreenAgent:
         levels_norm = {re.sub(r"[·•・]", "·", k): v for k, v in levels.items()}
 
         def role_level(name: str) -> str:
+            if compact:
+                return "brief"
             if not levels_norm:
                 return "full"
             return levels_norm.get(re.sub(r"[·•・]", "·", name), "full")
@@ -651,7 +656,8 @@ class ScreenAgent:
             if e.kind == "traits":
                 continue
             lv = role_level(e.name) if e.kind == "roles" else "full"
-            take(e, level=lv)
+            take(e, text_override=self._brief_role_entry(e) if (compact and e.kind == "roles") else None,
+                 key_suffix="#brief" if (compact and e.kind == "roles") else "", level=lv)
             if e.name in board:                   # 商店里的角色不展开羁绊,买了再说
                 for trait in getattr(e, "links", ()):
                     for t in self._get_typed(trait, "traits"):
@@ -668,12 +674,16 @@ class ScreenAgent:
             if kind is None and name in book.entries and name not in out:
                 out.append(name)
             for e in self._get_typed(name, kind):
-                take(e)
+                is_cr = compact and e.kind == "roles"
+                take(e, text_override=self._brief_role_entry(e) if is_cr else None,
+                     key_suffix="#brief" if is_cr else "", level="brief" if is_cr else "full")
         # 笔记里提到的名字只拉角色和装备,不拉羁绊全文(写「不走能量」不会把能量羁绊拉回来)
         for e in getattr(self.index, "mentions", lambda text: [])(book.direction):
             if e.kind in ("roles", "equipment"):
+                is_cr = compact and e.kind == "roles"
                 lv = role_level(e.name) if e.kind == "roles" else "full"
-                take(e, level=lv)
+                take(e, text_override=self._brief_role_entry(e) if is_cr else None,
+                     key_suffix="#brief" if is_cr else "", level=lv)
         return out
 
     @staticmethod
@@ -700,8 +710,9 @@ class ScreenAgent:
         shop_only = {e.name for e in self.index.link([b.text for b in boxes])} - present
         if book is not None:
             episode.book = book
+            compact = bool(getattr(self.endpoint(episode.role), "compact_context", False))
             book.relevant = self._relevant(book, boxes, names, plane=plane, screen=episode.screen,
-                                           role_levels=role_levels, field_roles=field_roles)
+                                           role_levels=role_levels, field_roles=field_roles, compact=compact)
             # 这段对话里给过说明的:API 每个回合是新对话,就是这次开场带上的当前相关条目;
             # 外部 agent 保留整局对话,收到过的都算(和档案共用一份,回合中途新给的也记进去)
             episode.seen = book.delivered_entries if external else set(book.relevant)

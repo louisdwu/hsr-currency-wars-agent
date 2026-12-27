@@ -312,6 +312,7 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             "4. **站位与装备纠错**：`前` 站前台、`后` 站后台；每个角色**最多装 3 件装备**，穿戴前先确认目标未满格；星徽材料（红/蓝钻）优先留给目标星徽。",
             "### 调用与输出节奏",
             "- 尽量把独立的 `buy` / `sell` / `move` / `compose` / `equip` 合并到一次 `act`（用名字操作不受装备栏重排影响）。",
+            "- **同组 `actions` 里 `mark` 只能写在第一项**；后续要点击按钮（如「确认」）一律用 `{\"type\":\"click_text\",\"text\":\"确认\"}`。",
             "- **思考与 `analysis` 保持精炼（≤120 字直给结论与依据）**，`reason` 写短句，不复述已知面板数字。",
             "- 上表已给出目标成员、星徽配方与核心装，勿重复 `lookup trait`；锁死目标后把当前目标和差谁记进 `run_notes`。",
         ]

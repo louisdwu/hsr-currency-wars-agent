@@ -844,6 +844,14 @@ class TraitQuestStateMachineTests(unittest.TestCase):
 
             self.assertTrue(should_send_image("always", screen="prepare", text="正常", results=[]))
             self.assertFalse(should_send_image("auto", screen="prepare", text="正常局面", results=["买商店第 1 格"]))
+            self.assertFalse(
+                should_send_image(
+                    "auto",
+                    screen="prepare",
+                    text="阵容(格子编号从左到右、从 1 开始;「认不出」表示有角色但没认出是谁):\n前台:1号 黑天鹅",
+                    results=["买商店第 1 格"],
+                )
+            )
             self.assertTrue(should_send_image("auto", screen="prepare", text="前台1号 认不出", results=[]))
             self.assertTrue(should_send_image("auto", screen="prepare", text="正常", results=["装备失败:已满"]))
             self.assertTrue(should_send_image("auto", screen="other", text="未知弹窗", results=[]))

@@ -2521,7 +2521,8 @@ class Runner:
                     return self._bounce_or_return(n, record, now, boxes, sig)
         opening = ep is None
         opens = 0
-        if opening and screen == "prepare" and self._node:
+        # projector_farm 同一节点会在黑市↔备战之间反复切换（买投影仪→回备战复制），不算「卡住」
+        if opening and screen == "prepare" and self._node and not self._is_projector_farm():
             opens = self._opens[self._node] = self._opens.get(self._node, 0) + 1
             if opens >= STUCK_PAUSE:
                 self.log(f"[{n}] 节点 {self._node} 已经开了 {opens} 个备战回合还没推进,暂停")

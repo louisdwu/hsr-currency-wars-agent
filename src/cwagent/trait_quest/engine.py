@@ -266,7 +266,7 @@ def load_compact_rules() -> str:
     return p.read_text(encoding="utf-8").strip() if p.exists() else ""
 
 
-def build_llm_quest_prompt(*, compact: bool = False) -> str:
+def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always") -> str:
     """为 LLM 模型生成当前未完成羁绊任务的目标说明（配合 session.py 置顶注入系统提示词）。"""
     from .catalog import get_trait_playbook, get_trait_spec
 
@@ -318,6 +318,8 @@ def build_llm_quest_prompt(*, compact: bool = False) -> str:
     )
     if compact:
         lines.append("- **精简上下文已开启**：`条目说明` 默认仅列费用/站位/定位/羁绊以控制显存预算；确需看某张关键卡技能数值时再按需调用 `lookup role`。")
+    if vision_mode in ("auto", "off"):
+        lines.append("- **以客户端结构化识别为准**：常规回合仅发送客户端固定识别后的文字（避免视觉误认与传图延迟）；遇异常或确需核对画面时才补图或由你调用 `recheck`/`zoom`。")
     return "\n".join(lines)
 
 
@@ -328,6 +330,7 @@ def optimize_system_for_trait_quest(
     use_guides: bool = False,
     use_memories: bool = False,
     compact: bool = False,
+    vision_mode: str = "always",
 ) -> str:
     """将羁绊任务目标置顶，并裁掉对当前内置 LLM trait_quest 运行无效的提示词噪音。"""
     if not quest_prompt.strip():
@@ -357,6 +360,10 @@ def optimize_system_for_trait_quest(
         if compact_rules:
             head, _ = out.split("## 规则卡", 1)
             out = f"{head.rstrip()}\n\n## 规则卡\n\n{compact_rules}"
+    # 5.5) auto/off 视觉模式：避免系统提示词声称「每轮附当前截图」误导模型以为漏图
+    if vision_mode in ("auto", "off"):
+        out = out.replace("每轮附当前截图。", "常规回合仅发客户端识别后的结构化文字，异常或主动 `recheck`/`zoom` 时才附截图。")
+        out = out.replace("截图是一手事实,程序识别只是帮你少看几眼。", "客户端对固定 UI 的识别结果为准；若出现「认不出」会先尝试点开重识别。")
     # 6) 把核心任务说明置顶（紧跟角色定位首段，在「## 你看到的内容」之前）
     marker = "## 你看到的内容"
     if marker in out:

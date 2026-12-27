@@ -837,6 +837,20 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertNotIn("超长规则段落", opt_c)
             self.assertLess(len(opt_c), len(long_sys))
 
+            # vision_mode="auto" 提示与 should_send_image 规则校验
+            p_auto = engine.build_llm_quest_prompt(compact=True, vision_mode="auto")
+            self.assertIn("以客户端结构化识别为准", p_auto)
+            from cwagent.orchestrator.vision_policy import should_send_image
+
+            self.assertTrue(should_send_image("always", screen="prepare", text="正常", results=[]))
+            self.assertFalse(should_send_image("auto", screen="prepare", text="正常局面", results=["买商店第 1 格"]))
+            self.assertTrue(should_send_image("auto", screen="prepare", text="前台1号 认不出", results=[]))
+            self.assertTrue(should_send_image("auto", screen="prepare", text="正常", results=["装备失败:已满"]))
+            self.assertTrue(should_send_image("auto", screen="other", text="未知弹窗", results=[]))
+            self.assertTrue(should_send_image("auto", screen="prepare", text="正常", results=[], look_only=True))
+            self.assertFalse(should_send_image("off", screen="prepare", text="认不出", results=[]))
+            self.assertTrue(should_send_image("off", screen="prepare", text="正常", results=[], has_zoom=True))
+
 
 if __name__ == "__main__":
     unittest.main()

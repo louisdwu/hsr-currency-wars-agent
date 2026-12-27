@@ -405,6 +405,9 @@ class Trace:
         self._f.close()
 
 
+from .vision_policy import should_send_image
+
+
 class Runner:
     def __init__(self, device, brain: ScreenAgent, trace: Trace, *, ocr: Ocr | None = None,
                  on_companion: Callable[[str, str], None] | None = None, log: Callable[[str], None] = print,
@@ -1462,6 +1465,9 @@ class Runner:
             self.device.click(s.x, s.y)
             time.sleep(0.8)
             text = detail_name(self.ocr(self._grab().image), strict=True)   # 读错就把卡面记成别的角色,宁可不学
+            if not text:
+                time.sleep(0.5)
+                text = detail_name(self.ocr(self._grab().image), strict=True)   # 详情动画可能慢半拍，重试一次
             rid = self.portraits.role_of(text) if text else None
             if rid:
                 self.portraits.learn_card(card, rid)
@@ -2664,10 +2670,28 @@ class Runner:
                 text, recalled = self.brain.opening(ep, boxes, ledger=self.ledger, hints=hints, names=names,
                                                     nodes=self.ledger.kinds_near(self._node))
         else:
+            # 回合中在 auto 视觉模式下，若新购入/换上未识别角色，先由客户端点开详情重新识别并记住卡面
+            ep_endpoint = getattr(self.brain, "endpoint", None)
+            ep_profile = ep_endpoint(ep.role) if ep_endpoint else None
+            if screen == "prepare" and getattr(ep_profile, "vision_mode", "always") == "auto":
+                identified = self._identify_unknown(n, frame, boxes)
+                if identified is not None:
+                    frame, boxes = identified
             self._set_vision(ep, n, screen, frame.image, boxes, record)
             text, recalled = self.brain.observation(ep, self._results, boxes, screen=screen, hints=hints, names=names)
         endpoint = getattr(self.brain, "endpoint", None)
         profile = endpoint(ep.role) if endpoint else None
+        vision_mode = getattr(profile, "vision_mode", "always") if profile else "always"
+        if not should_send_image(
+            vision_mode,
+            screen=screen,
+            text=text,
+            results=self._results,
+            look_only=bool(ep.last_look_only),
+            has_zoom=len(ep.images) > 1,
+        ):
+            ep.images = []
+            record["vision_skipped"] = True
         pending = self.trace.pending(n, ts=record.get("ts"), screen=screen, node=self._node, role=ep.role,
                                      episode=ep.id, turn=ep.turns + 1, shot=record.get("shot"),
                                      vision=record.get("vision"), model=profile.name if profile else "",

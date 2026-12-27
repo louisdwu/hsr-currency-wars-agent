@@ -74,6 +74,7 @@ class ModelProfile(BaseModel):
     timeout_seconds: float = Field(default=300, gt=0)
     extra_prompt: str = Field(default="", max_length=4000)   # 接在系统提示词末尾(如要 DeepSeek 用中文思考)
     compact_context: bool = False                            # 精简上下文模式：面向 16K 显存预算的本地引擎
+    vision_mode: Literal["always", "auto", "off"] = "always" # always=每轮带图; auto=常规纯文字、异常/主动看图补图; off=仅主动看图发图
     image_max_size: tuple[int, int] | None = None            # 标号图缩放上限，如 [960, 540]；为空维持默认 (1280, 720)
     image_quality: int | None = Field(default=None, ge=20, le=95)  # 标号图 JPEG 质量；为空维持默认 70
 
@@ -123,9 +124,10 @@ class ModelEndpoint(BaseModel):
     anthropic_version: str = DEFAULT_ANTHROPIC_VERSION
     extra_prompt: str = ""
     compact_context: bool = False
+    vision_mode: Literal["always", "auto", "off"] = "always"
     image_max_size: tuple[int, int] | None = None
     image_quality: int | None = None
-    session_id: str = Field(default_factory=lambda: str(uuid4()), exclude=True)
+    session_id: str = Field(default=lambda: str(uuid4()), exclude=True)
 
     @classmethod
     def of(cls, provider: ProviderConfig, profile: ModelProfile) -> "ModelEndpoint":
@@ -139,6 +141,7 @@ class ModelEndpoint(BaseModel):
             tool_mode=profile.tool_mode, timeout_seconds=profile.timeout_seconds,
             anthropic_version=provider.anthropic_version, extra_prompt=profile.extra_prompt,
             compact_context=profile.compact_context,
+            vision_mode=profile.vision_mode,
             image_max_size=profile.image_max_size,
             image_quality=profile.image_quality,
         )

@@ -95,7 +95,8 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
         from ..trait_quest.engine import build_llm_quest_prompt, optimize_system_for_trait_quest
 
         compact = bool(getattr(endpoint, "compact_context", False))
-        quest_prompt = build_llm_quest_prompt(compact=compact)
+        vision_mode = str(getattr(endpoint, "vision_mode", "always") or "always")
+        quest_prompt = build_llm_quest_prompt(compact=compact, vision_mode=vision_mode)
         if quest_prompt:
             brain.system = optimize_system_for_trait_quest(
                 brain.system,
@@ -103,6 +104,7 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                 use_guides=cfg.agent.use_guides,
                 use_memories=cfg.agent.use_memories,
                 compact=compact,
+                vision_mode=vision_mode,
             )
     # 目录名只留字母数字和 . - _(档案名可能带空格,对局记录接口不认)
     run_dir = paths.runs_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}_{re.sub(r'[^\w.-]+', '-', endpoint.name)}"

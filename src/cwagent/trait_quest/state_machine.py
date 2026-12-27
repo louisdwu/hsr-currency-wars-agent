@@ -1347,7 +1347,8 @@ class TraitQuestStateMachine:
             return {"actions": deps}
 
         # 6) 升级买经验（凑够目标人口与 4/5 费刷新概率；按可用预算一次合批，避免耗尽 prepare 决策轮次）
-        gold = view.gold if view.gold is not None else 0
+        gold_unreadable = "金币 认不出" in (view.last_tool_text or "")
+        gold = 0 if gold_unreadable else (view.gold if view.gold is not None else 0)
         lv = view.level if view.level is not None else 1
         want_lv, roll_lv = self._desired_level(view, target)
         reserve = self._reserve_gold(view, target)
@@ -1376,16 +1377,16 @@ class TraitQuestStateMachine:
         if missing_needed > 0 and owned_distinct < total_possible:
             if view.free_refreshes > 0:
                 return {"actions": [{"type": "refresh", "reason": f"免费刷新寻找缺失的 {target.trait} 成员（已拥有 {owned_distinct}/{target.count}）"}]}
-            if lv >= roll_lv and gold >= reserve + rc:
+            if not gold_unreadable and lv >= roll_lv and gold >= reserve + rc:
                 return {"actions": [{"type": "refresh", "reason": f"等级 {lv} 主动刷新寻找 {target.trait} 缺失成员（{cur_trait_cnt}/{target.count}）"}]}
-            if (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
+            if not gold_unreadable and (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
                 return {"actions": [{"type": "refresh", "reason": f"低血量搜牌补强 {target.trait}"}]}
         elif view.plane >= 2 and cur_trait_cnt >= target.count:
             if view.free_refreshes > 0:
                 return {"actions": [{"type": "refresh", "reason": f"免费刷新追升星补强 {target.trait}"}]}
-            if (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
+            if not gold_unreadable and (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
                 return {"actions": [{"type": "refresh", "reason": f"低血量搜牌追升星稳通关（{target.trait} {cur_trait_cnt}/{target.count}）"}]}
-            if lv >= roll_lv and gold >= reserve + rc + 4:
+            if not gold_unreadable and lv >= roll_lv and gold >= reserve + rc + 4:
                 return {"actions": [{"type": "refresh", "reason": f"富余经济刷新追升星补强 {target.trait}"}]}
 
         # 8) 顺手凑整吃利息

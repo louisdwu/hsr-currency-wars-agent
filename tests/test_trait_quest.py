@@ -523,6 +523,25 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             _, args_roll = sm.decide(v_roll)
             self.assertEqual(args_roll["actions"][0]["type"], "refresh")
 
+    def test_unreadable_gold_does_not_loop_buy_exp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("少女乐队", 4),), lock_target="少女乐队")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-9,小队生命 26,金币 9,等级 7,经验 8/52,上场 8/8\n"
+                "- 前台:1号 乱破 1星(3费、后台) (0.410,0.451);2号 火花 1星(1费、前后台) (0.470,0.451)\n",
+                tool=(
+                    "## 执行结果\n"
+                    "- 买经验 ×2:现在 7 级\n"
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:prepare\n"
+                    "节点 1-9,小队生命 26,金币 认不出,等级 7,经验 16/52,上场 8/8\n"
+                ),
+            )
+            _, args = sm.decide(v)
+            self.assertNotIn(args["actions"][0]["type"], ("buy_exp", "refresh"))
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

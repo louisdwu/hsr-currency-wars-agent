@@ -934,8 +934,8 @@ class TraitQuestStateMachine:
                     scored.append((72 + pb.filler_rank(s.name) * 2 + carry_bonus, s.slot, s, False))
             elif view.plane <= 1 and pop_cur < pop_cap and STRONG_FILLERS.get(s.name, 0) >= 14 and gold >= cost:
                 scored.append((55 + STRONG_FILLERS.get(s.name, 0), s.slot, s, False))
-            elif view.plane <= 1 and any(is_member_of(s.name, t.trait) for t in self._unfinished() if t.trait != target.trait):
-                if gold >= max(cost, reserve):
+            elif view.plane <= 1 and self._board_trait_count(view, target.trait) < 3 and any(is_member_of(s.name, t.trait) for t in self._unfinished() if t.trait != target.trait):
+                if gold >= max(cost, reserve + cost):
                     scored.append((45, s.slot, s, False))
             elif spec and self._board_trait_count(view, target.trait) < target.count and pop_cur < pop_cap and gold >= cost:
                 # 人口没填满且缺战力，买张便宜卡撑场
@@ -1163,7 +1163,7 @@ class TraitQuestStateMachine:
         if deps:
             return {"actions": deps}
 
-        # 6) 升级买经验（凑够目标人口与 4/5 费刷新概率）
+        # 6) 升级买经验（凑够目标人口与 4/5 费刷新概率；按可用预算一次合批，避免耗尽 prepare 决策轮次）
         gold = view.gold if view.gold is not None else 0
         lv = view.level if view.level is not None else 1
         want_lv, roll_lv = self._desired_level(view, target)
@@ -1171,8 +1171,18 @@ class TraitQuestStateMachine:
         cur_trait_cnt = self._board_trait_count(view, target.trait)
         if lv < want_lv and gold >= 4:
             urgent_pop = (view.pop_cap or 0) < max(1, target.count - self._emblem_bonus_on_board(view, target.trait)) and view.plane >= 2
-            if gold >= reserve + 4 or (urgent_pop and gold >= 24) or (view.plane >= 3 and cur_trait_cnt < target.count):
-                return {"actions": [{"type": "buy_exp", "times": 1, "reason": f"升经验至目标等级 {want_lv}（当前 {lv}，{target.trait} {cur_trait_cnt}/{target.count}）"}]}
+            force_lv = view.plane >= 3 and cur_trait_cnt < target.count
+            spendable = gold if (force_lv or (view.hp or 100) <= self.cfg.low_hp_panic) else max(0, gold - reserve)
+            if gold >= reserve + 4 or (urgent_pop and gold >= 24) or force_lv:
+                if urgent_pop and spendable < 4:
+                    spendable = max(0, gold - 20)
+                max_afford = max(1, spendable // 4)
+                if view.exp_cur is not None and view.exp_need is not None and view.exp_need > view.exp_cur:
+                    need_clicks = (view.exp_need - view.exp_cur + 3) // 4
+                    times = max(1, min(max_afford, need_clicks, 5))
+                else:
+                    times = max(1, min(max_afford, 3))
+                return {"actions": [{"type": "buy_exp", "times": times, "reason": f"升经验×{times}至目标等级 {want_lv}（当前 {lv}，{target.trait} {cur_trait_cnt}/{target.count}）"}]}
 
         # 7) 刷新搜牌找缺失的目标成员
         spec = get_trait_spec(target.trait)

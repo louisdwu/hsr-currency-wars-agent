@@ -413,6 +413,24 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(sm.ctx.target_trait, "连击")
             self.assertTrue(sm.ctx.target_committed)
 
+    def test_buy_exp_batches_and_skips_other_trait_when_committed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6), QuestTarget("持续伤害", 7)), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-8,小队生命 50,金币 62,等级 5,经验 0/20,上场 5/5\n"
+                "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451);2号 镜流 1星(3费、前后台) (0.470,0.451);3号 星期日 1星(2费、前后台) (0.530,0.451)\n"
+                "- 后台:1号 白露 1星(2费、后台) (0.322,0.638);2号 刻律德菈 1星(1费、后台) (0.382,0.638)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "商店(刷新 2 金币):1号 桂乃芬 1金币\n"
+            )
+            _, args = sm.decide(v)
+            act = args["actions"][0]
+            # 已成型 5/6 连击时不再买无关的桂乃芬，且一次合批买多次经验
+            self.assertEqual(act["type"], "buy_exp")
+            self.assertGreaterEqual(act["times"], 3)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

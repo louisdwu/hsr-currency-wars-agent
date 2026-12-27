@@ -511,6 +511,25 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(act["type"], "take")
             self.assertEqual((act["index"], act["text"]), (2, "轮滑鞋"))
 
+            # 领取成功后增量文本仍残留 messages[0] 的旧清单时，不应重复 take 同一空箱
+            v_after = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "### 备战席里还没开的道具(程序看过的选项)\n"
+                "- 备战席4号 简易武装箱:量产型装甲、生命之花、以太钻头、轮滑鞋\n"
+                "节点 2-1,小队生命 14,金币 17,等级 7,经验 0/52,上场 8/8\n"
+                "- 前台:1号 那刻夏 1星(1费、前台) (0.410,0.451)\n"
+                "- 备战席:4号(空) (0.424,0.845)\n",
+                tool=(
+                    "## 执行结果\n"
+                    "- 从备战席4号的道具里拿「轮滑鞋」:拿到 轮滑鞋(来自简易武装箱)\n"
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:prepare\n"
+                ),
+            )
+            _, args_after = sm.decide(v_after)
+            self.assertNotEqual(args_after["actions"][0]["type"], "take")
+
             # 人数已满 6/6 且 2 位面低血量有金币时，继续刷新追升星
             v_roll = _msg(
                 "## 当前界面\n"

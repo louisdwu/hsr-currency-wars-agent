@@ -140,6 +140,7 @@ class QuestContext:
     failed_moves_node: str = ""
     last_sent_move: tuple[str, int, str, int, str] | None = None
     last_board_snapshot: tuple[tuple[str, int, str], ...] = ()
+    taken_boxes: set[tuple[str, int]] = field(default_factory=set)
 
     def reset_run(self, *, keep_restarts: bool = True, reason: str = "") -> None:
         self.run_seq += 1
@@ -168,6 +169,7 @@ class QuestContext:
         self.failed_moves_node = ""
         self.last_sent_move = None
         self.last_board_snapshot = ()
+        self.taken_boxes.clear()
 
 
 class TraitQuestStateMachine:
@@ -330,8 +332,11 @@ class TraitQuestStateMachine:
             cnt = self._board_trait_count(view, t.trait)
             if cnt > self.ctx.best_board_counts.get(t.trait, 0):
                 self.ctx.best_board_counts[t.trait] = cnt
-        # 从工具执行结果里确认刚完成的星徽穿戴
+        # 记录已完成领取或已空的备战席道具箱（避免增量文本沿用 messages[0] 旧清单导致重复 take）
         lt = view.last_tool_text or ""
+        for m_bx in re.finditer(r"从备战席\s*(\d+)\s*号的道具里拿[^\n]*(?:拿到|是空的)", lt):
+            self.ctx.taken_boxes.add((view.node, int(m_bx.group(1))))
+        # 从工具执行结果里确认刚完成的星徽穿戴
         if "装备" in lt and "星徽" in lt:
             for t in self.cfg.active_targets():
                 spec = get_trait_spec(t.trait)
@@ -830,6 +835,11 @@ class TraitQuestStateMachine:
                 if not m:
                     continue
                 b_idx = int(m.group(1))
+                if (view.node, b_idx) in self.ctx.taken_boxes:
+                    continue
+                b_slot = next((u for u in view.bench if u.index == b_idx), None)
+                if b_slot is not None and (b_slot.empty or not b_slot.is_item):
+                    continue
                 box_name = m.group(2).strip()
                 opts = [x.strip() for x in re.split(r"[、,，/]", m.group(3)) if x.strip()]
                 if not opts:

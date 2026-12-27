@@ -17,6 +17,7 @@ from .catalog import (
     UNIVERSAL_AUGMENT_SCORES,
     UNIVERSAL_PORTALS,
     TraitSpec,
+    get_trait_playbook,
     get_trait_spec,
     is_member_of,
 )
@@ -405,6 +406,11 @@ class TraitQuestStateMachine:
             if kw in text:
                 best_univ = max(best_univ, pts)
         score += best_univ
+        pb = get_trait_playbook(target.trait)
+        if any(a in card.title for a in pb.preferred_augments):
+            score += 28
+        if any(comp in text for comp in pb.core_components(limit=2)):
+            score += 15
         return score, matched
 
     def _handle_strategy_choice(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
@@ -511,19 +517,23 @@ class TraitQuestStateMachine:
         score = 0
         owned = self._distinct_members_owned(view, target.trait)
         spec = get_trait_spec(target.trait)
+        pb = get_trait_playbook(target.trait)
         if is_member_of(card.title, target.trait):
             mi = spec.member(card.title) if spec else None
             cost = mi.cost if mi else 2
+            carry_bonus = pb.carry_rank(card.title) * 10
             if norm_name(card.title) not in owned:
-                score += 140 + cost * 8
+                score += 140 + cost * 8 + carry_bonus
             else:
-                score += 55 + cost * 5
+                score += 55 + cost * 5 + carry_bonus
         else:
             # 顺便兼顾其他未完成任务的缺卡（平面 1 特别有用）
             for t in self._unfinished():
                 if t.trait != target.trait and is_member_of(card.title, t.trait):
                     score += 35 if view.plane <= 1 else 10
                     break
+            if pb.filler_rank(card.title) > 0:
+                score += 25 + pb.filler_rank(card.title) * 3
             score += STRONG_FILLERS.get(card.title, 0)
         desc = card.desc or ""
         if spec and spec.emblem and spec.emblem in desc:
@@ -538,6 +548,8 @@ class TraitQuestStateMachine:
             score += 95
         elif "红钻" in desc or "蓝钻" in desc:
             score += 45
+        elif any(comp in desc for comp in pb.core_components(limit=2)):
+            score += 48
         elif "武装箱" in desc or "秘典" in desc:
             score += 40
         return score
@@ -665,12 +677,15 @@ class TraitQuestStateMachine:
     def _desired_level(self, view: GameView, target: QuestTarget) -> tuple[int, int]:
         """返回 (希望升到的等级, 刷牌前至少需要的等级)。"""
         spec = get_trait_spec(target.trait)
+        pb = get_trait_playbook(target.trait)
         emblems = self._emblem_bonus_on_board(view, target.trait) + len(self._emblems_in_bag(view, target.trait))
         needed_units = max(1, target.count - emblems)
         owned = self._distinct_members_owned(view, target.trait)
         missing_costs = [m.cost for m in (spec.members if spec else ()) if norm_name(m.name) not in owned]
         max_missing_cost = max(missing_costs) if missing_costs else 1
-        if max_missing_cost >= 5 or needed_units >= 7:
+        if pb.roll_level_override is not None:
+            roll_lv = max(needed_units, pb.roll_level_override)
+        elif max_missing_cost >= 5 or needed_units >= 7:
             roll_lv = max(needed_units, self.cfg.min_level_to_roll_high)
         elif max_missing_cost >= 4 or needed_units >= 5:
             roll_lv = max(needed_units, self.cfg.min_level_to_roll_mid)
@@ -702,13 +717,43 @@ class TraitQuestStateMachine:
 
     def _plan_compose_emblem(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
         spec = get_trait_spec(target.trait)
-        if not spec or not spec.emblem_recipes:
-            return None
         eqs = view.equipment
         if len(eqs) < 2:
             return None
-        for a_name, b_name in spec.emblem_recipes:
+        # 1) 永远优先合成目标星徽
+        if spec and spec.emblem_recipes:
+            for a_name, b_name in spec.emblem_recipes:
+                na, nb = _norm_eq(a_name), _norm_eq(b_name)
+                idx_a = next((e.index for e in eqs if _norm_eq(e.name) == na), None)
+                idx_b = next((e.index for e in eqs if _norm_eq(e.name) == nb and e.index != idx_a), None)
+                if idx_a is not None and idx_b is not None:
+                    return {
+                        "type": "compose",
+                        "item": idx_a,
+                        "onto": idx_b,
+                        "reason": f"合成目标星徽 {spec.emblem}（{a_name}+{b_name}）",
+                    }
+        # 2) 按本任务专属战术模板合成核心战斗成品装（若持有对应钻石或一位面，保留一份星徽组件）
+        pb = get_trait_playbook(target.trait)
+        if not pb.equip_recipes or not view.board_units():
+            return None
+        has_diamond = any(any(d in e.name for d in DIAMOND_NAMES) for e in eqs)
+        reserved = _emblem_components_for(target.trait) if (has_diamond or view.plane <= 1) else set()
+        avoid = {_norm_eq(x) for x in pb.avoid_equips}
+        counts: dict[str, int] = {}
+        for e in eqs:
+            ne = _norm_eq(e.name)
+            counts[ne] = counts.get(ne, 0) + 1
+        for prod_name, a_name, b_name in pb.equip_recipes:
+            if _norm_eq(prod_name) in avoid:
+                continue
             na, nb = _norm_eq(a_name), _norm_eq(b_name)
+            # 校验若消耗材料会否动用受保护的最后一份星徽组件
+            need_a = 2 if na == nb else 1
+            if na in reserved and counts.get(na, 0) - need_a < 1:
+                continue
+            if na != nb and nb in reserved and counts.get(nb, 0) - 1 < 1:
+                continue
             idx_a = next((e.index for e in eqs if _norm_eq(e.name) == na), None)
             idx_b = next((e.index for e in eqs if _norm_eq(e.name) == nb and e.index != idx_a), None)
             if idx_a is not None and idx_b is not None:
@@ -716,7 +761,7 @@ class TraitQuestStateMachine:
                     "type": "compose",
                     "item": idx_a,
                     "onto": idx_b,
-                    "reason": f"合成目标星徽 {spec.emblem}（{a_name}+{b_name}）",
+                    "reason": f"按 {target.trait} 攻略合成 {prod_name}（{a_name}+{b_name}）",
                 }
         return None
 
@@ -742,8 +787,10 @@ class TraitQuestStateMachine:
                     "index": host.index,
                     "reason": f"给非目标角色 {host.name} 穿戴 {emblems[0].name} 以计入 {target.trait}",
                 }
-        # 2) 装备栏有战斗成品装（排除钻石/星徽组件）且积压>=2件时，给最强目标角色穿上稳战力
+        # 2) 按本任务攻略分配战斗成品装（排除钻石/简易基础装/受保护星徽组件）
         reserved = _emblem_components_for(target.trait)
+        pb = get_trait_playbook(target.trait)
+        avoid = {_norm_eq(x) for x in pb.avoid_equips}
         combat_items = [
             e for e in view.equipment
             if _norm_eq(e.name) not in {_norm_eq(x) for x in NON_COMBAT_ITEMS}
@@ -751,18 +798,42 @@ class TraitQuestStateMachine:
             and not _is_emblem_name(e.name)
             and not any(k in (e.category or "") for k in ("简易", "基础"))
         ]
-        if combat_items and (len(combat_items) >= 2 or view.plane >= 2):
-            target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
-            pool = target_board or board
-            pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
-            host = pool[0]
-            return {
-                "type": "equip",
-                "item": combat_items[0].index,
-                "zone": host.zone,
-                "index": host.index,
-                "reason": f"给主力 {host.name} 穿戴装备 {combat_items[0].name} 提升通关战力",
-            }
+        if not combat_items:
+            return None
+        # 优先分配攻略里明确指定了穿戴者的成品装（即使只有 1 件也立即穿戴）
+        for eq in combat_items:
+            pref_hosts = pb.target_hosts_for(eq.name)
+            if pref_hosts:
+                for pname in pref_hosts:
+                    pn = norm_name(pname)
+                    host = next((u for u in board if u.name and norm_name(u.name) == pn), None)
+                    if host is not None:
+                        return {
+                            "type": "equip",
+                            "item": eq.index,
+                            "zone": host.zone,
+                            "index": host.index,
+                            "reason": f"按 {target.trait} 攻略将 {eq.name} 穿给 {host.name}",
+                        }
+        if len(combat_items) >= 2 or view.plane >= 2 or any(pb.carry_rank(u.name) > 0 for u in board if u.name):
+            eq = next((e for e in combat_items if _norm_eq(e.name) not in avoid), None)
+            if eq is not None:
+                carry_board = [u for u in board if u.name and pb.carry_rank(u.name) > 0]
+                if carry_board:
+                    carry_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
+                    host = carry_board[0]
+                else:
+                    target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
+                    pool = target_board or board
+                    pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+                    host = pool[0]
+                return {
+                    "type": "equip",
+                    "item": eq.index,
+                    "zone": host.zone,
+                    "index": host.index,
+                    "reason": f"给主力 {host.name} 穿戴装备 {eq.name} 提升通关战力",
+                }
         return None
 
     def _safe_to_sell(self, unit: UnitSlot, target: QuestTarget) -> bool:
@@ -778,14 +849,15 @@ class TraitQuestStateMachine:
         return True
 
     def _sell_victim(self, view: GameView, target: QuestTarget, *, allow_board: bool = False) -> UnitSlot | None:
+        pb = get_trait_playbook(target.trait)
         bench_cands = [u for u in view.bench_units() if self._safe_to_sell(u, target)]
         if bench_cands:
-            bench_cands.sort(key=lambda u: (u.stars, STRONG_FILLERS.get(u.name, 0), u.cost or 1))
+            bench_cands.sort(key=lambda u: (1 if pb.filler_rank(u.name) > 0 else 0, u.stars, STRONG_FILLERS.get(u.name, 0), u.cost or 1))
             return bench_cands[0]
         if allow_board:
             board_cands = [u for u in view.board_units() if self._safe_to_sell(u, target) and u.stars <= 1]
             if board_cands:
-                board_cands.sort(key=lambda u: (STRONG_FILLERS.get(u.name, 0), u.cost or 1))
+                board_cands.sort(key=lambda u: (1 if pb.filler_rank(u.name) > 0 else 0, STRONG_FILLERS.get(u.name, 0), u.cost or 1))
                 return board_cands[0]
         return None
 
@@ -796,6 +868,7 @@ class TraitQuestStateMachine:
         free_bench = len(view.empty_slots("bench"))
         owned_distinct = self._distinct_members_owned(view, target.trait)
         spec = get_trait_spec(target.trait)
+        pb = get_trait_playbook(target.trait)
         pop_cur = view.pop_cur if view.pop_cur is not None else len(view.board_units())
         pop_cap = view.pop_cap if view.pop_cap is not None else 4
         reserve = self._reserve_gold(view, target)
@@ -806,13 +879,17 @@ class TraitQuestStateMachine:
                 continue
             cost = _estimate_shop_cost(s.cost)
             nn = norm_name(s.name)
+            carry_bonus = pb.carry_rank(s.name) * 8
             if is_member_of(s.name, target.trait):
                 if nn not in owned_distinct:
-                    scored.append((200 + cost * 5, s.slot, s, True))
+                    scored.append((200 + cost * 5 + carry_bonus, s.slot, s, True))
                 else:
                     copies = view.count_copies_equiv(lambda u, k=nn: norm_name(u.name) == k)
-                    if copies < 9 and gold >= max(cost, reserve if view.plane <= 1 else 0):
-                        scored.append((110 + cost * 3, s.slot, s, False))
+                    if copies < 9 and gold >= max(cost, reserve if (view.plane <= 1 and carry_bonus == 0) else 0):
+                        scored.append((110 + cost * 3 + carry_bonus, s.slot, s, False))
+            elif pb.filler_rank(s.name) > 0 and gold >= cost:
+                if (view.plane <= 2 and pop_cur < pop_cap) or gold >= reserve + cost or pb.carry_rank(s.name) > 0:
+                    scored.append((72 + pb.filler_rank(s.name) * 2 + carry_bonus, s.slot, s, False))
             elif view.plane <= 1 and pop_cur < pop_cap and STRONG_FILLERS.get(s.name, 0) >= 14 and gold >= cost:
                 scored.append((55 + STRONG_FILLERS.get(s.name, 0), s.slot, s, False))
             elif view.plane <= 1 and any(is_member_of(s.name, t.trait) for t in self._unfinished() if t.trait != target.trait):
@@ -880,15 +957,16 @@ class TraitQuestStateMachine:
             return None
 
         # 1) 优先上阵尚未上场的「不同名」目标成员
+        pb = get_trait_playbook(target.trait)
         missing_on_board = [
             u for u in bench
             if u.name and is_member_of(u.name, target.trait) and norm_name(u.name) not in board_norms and not u.fixed
         ]
         if missing_on_board:
-            missing_on_board.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+            missing_on_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
             cand = missing_on_board[0]
             mi = spec.member(cand.name) if spec else None
-            pos = mi.position if mi else (cand.position or "前后台")
+            pos = pb.position_for(cand.name) or (mi.position if mi else (cand.position or "前后台"))
             if pop_cur < pop_cap:
                 slot = want_slot(pos)
                 if slot is not None:
@@ -907,8 +985,16 @@ class TraitQuestStateMachine:
                 if u.name and not u.fixed and not is_member_of(u.name, target.trait)
             ]
             if swappable:
-                # 优先不换掉戴着目标星徽的人
-                swappable.sort(key=lambda u: (1 if norm_name(u.name) in owners else 0, u.stars, u.cost or 1))
+                # 优先不换掉戴着目标星徽的人，其次保留本任务主 C/推荐挂件
+                swappable.sort(
+                    key=lambda u: (
+                        1 if norm_name(u.name) in owners else 0,
+                        1 if pb.carry_rank(u.name) > 0 else 0,
+                        1 if pb.filler_rank(u.name) > 0 else 0,
+                        u.stars,
+                        u.cost or 1,
+                    )
+                )
                 out = swappable[0]
                 return {
                     "type": "move",
@@ -919,13 +1005,15 @@ class TraitQuestStateMachine:
                     "reason": f"用目标成员 {cand.name} 替换 {out.name} 以推进 {target.trait}",
                 }
 
-        # 2) 人口还有空位：上阵最强非固定备战席角色稳战力
+        # 2) 人口还有空位：上阵最强非固定备战席角色稳战力（优先本任务主 C / 推荐挂件）
         if pop_cur < pop_cap and (empty_front or empty_back):
             fillers = [u for u in bench if u.name and not u.fixed and not u.is_item]
             if fillers:
                 fillers.sort(
                     key=lambda u: (
                         1 if is_member_of(u.name, target.trait) else 0,
+                        pb.carry_rank(u.name),
+                        pb.filler_rank(u.name),
                         u.stars,
                         STRONG_FILLERS.get(u.name, 0),
                         u.cost or 1,
@@ -933,7 +1021,7 @@ class TraitQuestStateMachine:
                     reverse=True,
                 )
                 cand = fillers[0]
-                pos = cand.position or "前后台"
+                pos = pb.position_for(cand.name) or cand.position or "前后台"
                 slot = want_slot(pos)
                 if slot is not None:
                     return {

@@ -311,6 +311,60 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 _, args = sm.decide(v)
                 self.assertEqual(args["actions"][0]["type"], expect_type, screen)
 
+    def test_playbook_compose_and_equip_by_trait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # 少女乐队：希露瓦应避免高周波电锯，双小刀优先合碎星斩舰刀并穿给希露瓦
+            sm = self._make_sm(tmp, targets=(QuestTarget("少女乐队", 4),), lock_target="少女乐队")
+            v_compose = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-2,小队生命 80,金币 30,等级 6,经验 0/24,上场 2/6\n"
+                "- 前台:1号 希露瓦 1星(4费、前台) (0.410,0.451);2号 火花 1星(1费、前后台) (0.470,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 折叠小刀(简易装备) (0.961,0.230);2号 折叠小刀(简易装备) (0.961,0.300)\n"
+            )
+            _, args = sm.decide(v_compose)
+            self.assertEqual(args["actions"][0]["type"], "compose")
+            self.assertIn("碎星斩舰刀", args["actions"][0]["reason"])
+
+            v_avoid = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-2,小队生命 80,金币 30,等级 6,经验 0/24,上场 2/6\n"
+                "- 前台:1号 希露瓦 1星(4费、前台) (0.410,0.451);2号 火花 1星(1费、前后台) (0.470,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 高周波电锯(进阶装备) (0.961,0.230)\n"
+            )
+            _, args_avoid = sm.decide(v_avoid)
+            self.assertNotEqual(args_avoid["actions"][0]["type"], "equip")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 连击：蓄能帆应精准给花火，而不是给主 C 那刻夏；2位面无蓝钻时应允许合火力风暴潮
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v_eq = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-3,小队生命 80,金币 30,等级 6,经验 0/24,上场 2/6\n"
+                "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451);2号 花火 1星(1费、前后台) (0.470,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 蓄能帆(进阶装备) (0.961,0.230)\n"
+            )
+            _, args_eq = sm.decide(v_eq)
+            self.assertEqual(args_eq["actions"][0]["type"], "equip")
+            self.assertEqual(args_eq["actions"][0]["index"], 2)
+
+            v_comp2 = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-3,小队生命 80,金币 30,等级 6,经验 0/24,上场 2/6\n"
+                "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 轮滑鞋(简易装备) (0.961,0.230);2号 折叠小刀(简易装备) (0.961,0.300)\n"
+            )
+            _, args_comp2 = sm.decide(v_comp2)
+            self.assertEqual(args_comp2["actions"][0]["type"], "compose")
+            self.assertIn("火力风暴潮", args_comp2["actions"][0]["reason"])
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

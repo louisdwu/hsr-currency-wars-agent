@@ -85,11 +85,12 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                  guide: str | None = None, trait_quest: bool = False, log=print) -> tuple[Runner, Path]:
     eps = endpoints(cfg, model, effort)
     endpoint = eps["default"]
-    memory_store = MemoryStore() if cfg.agent.use_memories else None
-    memories = [m for m, _ in memory_store.all()] if memory_store is not None else []
     is_llm_trait_quest = bool(
         trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest")
     )
+    enable_memories = cfg.agent.use_memories or is_llm_trait_quest
+    memory_store = MemoryStore() if enable_memories else None
+    memories = [m for m, _ in memory_store.all()] if memory_store is not None else []
     guides = load_guides() if (cfg.agent.use_guides or is_llm_trait_quest) else None
     assigned = find_guide(guide, guides) if guide else None
     index = NameIndex(paths.knowledge_db(), guide_stats=cfg.agent.use_guides)
@@ -107,6 +108,7 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                 use_guides=cfg.agent.use_guides,
                 has_guides=guides is not None and bool(guides.guides),
                 use_memories=cfg.agent.use_memories,
+                has_memories=memory_store is not None and bool(memories),
                 compact=compact,
                 vision_mode=vision_mode,
             )

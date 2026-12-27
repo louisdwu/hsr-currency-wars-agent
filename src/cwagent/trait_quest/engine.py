@@ -315,8 +315,8 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             "### 开局与残局接管原则",
             "1. **1 位面开局**：按投资环境、投资策略、星徽与发牌尽快锁定 1 个最顺的未完成目标，不要凑已完成或清单外的主羁绊。",
             "2. **2/3 位面或残局接管**：优先补场上**距离目标人数最近（差 1~2 人）且血量撑得住**的未完成羁绊；不在 2-5 后推倒重来，不留无关低费打工卡占格/卡人口。",
-            "3. **通关优先**：血量<35 或连败时，先合装备、升星、上强力前排/治疗稳血，再凑最后 1~2 人。",
-            "4. **站位与装备纠错**：`前` 站前台、`后` 站后台；**有目标/攻略卡在备战席时，优先换下前台无关卡或打工卡**，不要因格子满就把核心卡晾在备战席；每个角色**最多装 3 件装备**，穿戴前先确认目标未满格；星徽材料（红/蓝钻）优先留给目标星徽。",
+            "3. **通关优先与双生存位保命**：A6 及以上高难节点（尤其 2/3 位面与首领战），队伍必须尽量凑齐 **2 个生存位**（如风堇、藿藿、符玄、砂金、罗刹、白露、娜塔莎、灵砂、真珠等），避免单奶/单盾暴毙断局；血量<35 或连败时先合团队生存装、升星稳血，再凑最后 1~2 人。",
+            "4. **站位、通拐与装备纠错**：`前` 站前台、`后` 站后台；**有目标/攻略卡在备战席时，优先换下前台无关卡或打工卡**，不要因格子满就把核心卡晾在备战席；**昔涟等高价值通拐勿乱卖，昔涟优先装「永动机」上场**（试用昔涟不戴永动机放不出终结技）；每个角色**最多装 3 件装备**，穿戴前先确认目标未满格；星徽材料（红/蓝钻）优先留给目标星徽。",
         ]
     )
     if has_guides:
@@ -351,6 +351,7 @@ def optimize_system_for_trait_quest(
     use_guides: bool = False,
     has_guides: bool = False,
     use_memories: bool = False,
+    has_memories: bool = False,
     compact: bool = False,
     vision_mode: str = "always",
 ) -> str:
@@ -376,9 +377,11 @@ def optimize_system_for_trait_quest(
     elif not use_guides:
         # 仅 trait_quest 按需挂载攻略：保留 lookup guides/guide/equipment 说明，但裁掉全量攻略目录防止显存暴涨
         out = re.sub(r"## 攻略目录\s*\n+同一主 C 的排在一起。[\s\S]*?(?=\n## )", "", out)
-    # 4) 记忆关闭时去掉无用的 memory lookup 说明
-    if not use_memories:
+    # 4) 完全没有记忆库时去掉 memory lookup 说明；compact 且未开全局 use_memories 时裁掉整段通用经验以省显存（仍保留条件召回与 lookup memory）
+    if not (use_memories or has_memories):
         out = re.sub(r"- memory:[^\n]*\n", "", out)
+    elif compact and not use_memories:
+        out = re.sub(r"## 通用经验\s*\n[\s\S]*?(?=\n## )", "", out)
     # 5) compact 模式（面向 16K 显存预算的本地引擎）：用高密度精简规则卡替代 30KB 完整 rules.md
     if compact and "## 规则卡" in out:
         compact_rules = load_compact_rules()

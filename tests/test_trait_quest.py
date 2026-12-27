@@ -844,6 +844,17 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("- guide:全文", opt_g)
             self.assertNotIn("## 攻略目录", opt_g)
             self.assertNotIn("(攻略没有开启)", opt_g)
+            self.assertIn("2 个生存位", pg)
+            self.assertIn("昔涟", pg)
+            self.assertIn("永动机", pg)
+
+            # trait_quest 按需挂载记忆时：compact 下保留 lookup memory，裁掉整段通用经验以省显存
+            mem_sys = raw_sys.replace("## 规则卡", "## 通用经验\n一大段通用经验内容\n\n## 规则卡")
+            opt_m = engine.optimize_system_for_trait_quest(
+                mem_sys, pg, use_guides=False, has_guides=True, use_memories=False, has_memories=True, compact=True
+            )
+            self.assertIn("- memory:查经验", opt_m)
+            self.assertNotIn("## 通用经验", opt_m)
 
             # compact=True 时替换长规则卡并包含精简上下文与 3 件装备上限提醒
             long_sys = raw_sys + "\n超长规则段落" * 800

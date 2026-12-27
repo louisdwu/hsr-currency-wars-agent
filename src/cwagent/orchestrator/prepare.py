@@ -223,7 +223,7 @@ class PrepareExecutor:
         self.tiers_seen: dict[str, set[int]] = {}
 
     def _wrong_zone_note(self, *pairs: tuple[str | None, str | None]) -> str:
-        """move 完成后检查是否有前台角色被放到后台(后台角色可以站前台,不提醒)。"""
+        """move 完成后检查是否有角色站错前后台(游戏内右上角亮红点/红框)。"""
         if self.positions is None:
             return ""
         pos_map = self.positions()
@@ -231,11 +231,13 @@ class PrepareExecutor:
             return ""
         notes = []
         for who, zone in pairs:
-            if not who or zone != "back":
+            if not who or zone not in ("front", "back"):
                 continue
             pos = pos_map.get(re.sub(r"[·•・]", "·", who), "") or pos_map.get(who, "")
-            if pos == "前台":
-                notes.append(f"{who}是前台角色,放后台不行动、所有技能失效")
+            if zone == "back" and pos == "前台":
+                notes.append(f"{who}是前台角色,放后台不行动、所有技能失效(右上角亮红点)")
+            elif zone == "front" and pos == "后台":
+                notes.append(f"{who}是后台角色,放前台站位不符/挤占前台位(右上角亮红点),请挪回后台")
         return ";".join(notes)
 
     def _popup_new(self, occupied: dict[tuple[str, int], str] | None) -> bool:

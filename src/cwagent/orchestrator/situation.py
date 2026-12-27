@@ -137,19 +137,22 @@ def economy(gold: int | None, exp: str | None, *, free_refresh: int | None = Non
 
 
 def wrong_zone(zone: str, position: str) -> bool:
-    """前台角色站后台会没有任何效果、不行动、所有技能失效;后台角色可以站前台(能吃自身技能/遗器/光锥),不算站错。"""
-    return zone == "back" and position == "前台"
+    """检查角色是否站错位置:前台角色站后台失效,后台角色站前台会挤占前台位(游戏内右上角亮红点/红框)。"""
+    return (zone == "back" and position == "前台") or (zone == "front" and position == "后台")
 
 
 def misplaced(board: list, facts: RoleFacts) -> list[str]:
-    """场上站错位置的角色:前台角色站在后台(不行动、所有技能失效)。"""
+    """场上站错位置的角色:前台角色站在后台,或后台角色站在前台。"""
     out = []
     for s in board:
-        if s.zone != "back" or not s.name:
+        if s.zone not in ("front", "back") or not s.name:
             continue
         pos = facts.positions.get(_key(s.name), "")
         if wrong_zone(s.zone, pos):
-            out.append(f"后台 {s.index + 1} 号 {s.name}(前台角色站后台不行动、所有技能失效)")
+            if s.zone == "back":
+                out.append(f"后台 {s.index + 1} 号 {s.name}(前台角色站后台不行动、所有技能失效,右上角亮红点)")
+            else:
+                out.append(f"前台 {s.index + 1} 号 {s.name}(后台角色站前台,挤占前台位/右上角亮红点,请挪回后台)")
     return out
 
 

@@ -401,6 +401,36 @@ class ProjectorFarmLoopGuardTests(unittest.TestCase):
         with mock.patch.object(loop_mod, "read_gold", return_value=None):
             self.assertEqual(r._projector_black_market_gold_hint(frame), "")
 
+    def test_gold_from_boxes_skips_extra_ocr_and_fast_gap(self) -> None:
+        try:
+            from types import SimpleNamespace
+            from unittest import mock
+            from cwagent.orchestrator import loop as loop_mod
+            from cwagent.vision.hud import gold_from_boxes
+            from cwagent.vision.ocr import TextBox
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"loop dependencies not installed: {exc}")
+
+        boxes = [
+            TextBox("5", 0.852, 0.801, 0.01, 0.02, 0.9),     # 金币图标上方的其他数字，不在金币区域
+            TextBox("491", 0.859, 0.851, 0.03, 0.02, 0.9),   # 右下角金币
+        ]
+        self.assertEqual(gold_from_boxes(boxes), 491)
+        self.assertIsNone(gold_from_boxes([boxes[0]]))
+
+        r = object.__new__(loop_mod.Runner)
+        r.brain = SimpleNamespace(endpoint=lambda _role: SimpleNamespace(format="openai", model="cw-projector-farm"))
+        r.ocr = object()
+        frame = SimpleNamespace(image=object())
+        with mock.patch.object(loop_mod, "read_gold", side_effect=AssertionError("不应再单独识别金币")):
+            hint = r._projector_black_market_gold_hint(frame, boxes)
+        self.assertEqual(hint.strip(), "金币 491")
+        self.assertAlmostEqual(r._action_gap(), loop_mod.PROJECTOR_ACTION_GAP)
+
+        normal = object.__new__(loop_mod.Runner)
+        normal.brain = SimpleNamespace(endpoint=lambda _role: SimpleNamespace(format="openai", model="gpt-4o"))
+        self.assertAlmostEqual(normal._action_gap(), loop_mod.ACTION_GAP)
+
 
 class ProjectorFarmAdapterTests(unittest.TestCase):
     def test_engine_decide_and_log_writes_log(self) -> None:

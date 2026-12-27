@@ -196,6 +196,7 @@ class PrepareExecutor:
         # 做下一个操作之前问 Runner:暂停了就停在里面;继续后画面变了返回说明,剩下的操作不做
         self.hold: Callable[[list[TextBox] | None], str | None] | None = None
         self.shop = False         # 商店是否展开:看得出来时以画面为准,被遮住时沿用上次的判断
+        self.fast: Callable[[], bool] | None = None   # projector_farm 快路径:跳过操作后额外整屏识别和阿哈面板检测
         self.frame = None         # 最近一次截图
         self.counts: dict[str, int] | None = None   # 前台、后台的格子数(Runner 识别阵容时更新)
         self.deployed: str | None = None            # 「已上场/上限」,如 5/6(Runner 读 HUD 时更新)
@@ -1206,14 +1207,16 @@ class PrepareExecutor:
                         boxes = self.set_shop(out, boxes, False)   # 商店开着时点不到这些按钮
                     elif a.type == "drag":
                         boxes = self._close_shop(out, boxes)       # 拖道具/角色/阿哈装备前先关商店,露全道具栏和棋盘
-                        panel = aha_view.aha_panel(self._grab().image, self.shop)
+                        fast = self.fast is not None and self.fast()
+                        panel = None if fast else aha_view.aha_panel(self._grab().image, self.shop)
                         if decision_shop and not self.shop:
                             # 模型看的是商店展开态坐标,收起后把棋盘与面板坐标换算过去;阿哈面板收起后的位置随面板块数变,按画面找
                             a = _remap_drag(a, self.counts, panel)
                         if panel is not None and None not in (a.x2, a.y2) and _inside(panel, a.x2, a.y2):
                             self.aha_stale = True                  # 阿哈小道具(拆装扳手、冶金炉、特权赋予卡)改了阿哈的装备
                     out.results.append(self.raw(a, boxes))
-                    if a.type != "wait":
+                    fast = self.fast is not None and self.fast()
+                    if a.type != "wait" and not fast:
                         boxes = self._look()
                         if privilege_panel(boxes):
                             popped = "privilege_choice"

@@ -73,6 +73,17 @@ def _ocr_mask(ocr: Ocr, mask: np.ndarray, scale: int = 4, *, detect: bool = True
     return "".join(b.text for b in ocr(image)) if detect else ocr.line(image)
 
 
+def gold_from_boxes(boxes, area: tuple[float, float, float, float] = GOLD_AREA) -> int | None:
+    """优先复用整屏 OCR 的右下角金币数字，省掉单独一次金币裁剪 OCR。"""
+    x, y, w, h = area
+    inside = [b for b in boxes or [] if x <= b.x <= x + w and y <= b.y <= y + h]
+    for b in inside:
+        text = b.text.strip().lstrip("一").strip()
+        if re.fullmatch(r"\d{1,4}", text):
+            return int(text)
+    return None
+
+
 def read_gold(image: Image.Image, ocr: Ocr) -> int | None:
     """先按颜色找到金币图标,只识别它右边的数字。按钮底色有深有浅(商店开 / 关、有弹窗压暗),字色随之相反。"""
     hsv = cv2.cvtColor(_crop(image, GOLD_AREA), cv2.COLOR_RGB2HSV)

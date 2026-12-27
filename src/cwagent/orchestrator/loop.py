@@ -38,7 +38,7 @@ from ..vision.board import (Portraits, Slot, back_hint, camera_matches, confirm_
                              recheck_diff)
 from ..vision.board import slots as board_slots
 from ..vision.buttons import lit
-from ..vision.hud import read_crop, read_gold, read_hud
+from ..vision.hud import Hud, gold_from_boxes, read_crop, read_gold, read_hud
 from ..vision.motion import frame_diff
 from ..vision.ocr import Aliased, Ocr, TextBox, Timed, find, has
 from ..vision.items import SHOP_VISIBLE_SLOTS, merge_items, read_items
@@ -130,6 +130,8 @@ from .screens import (
 )
 
 ACTION_GAP = 0.7      # 每个操作之后等画面响应
+PROJECTOR_ACTION_GAP = 0.25   # projector_farm 内置快模式：下一步开头有 settle 等画面，操作后不用等满 0.7 秒
+PROJECTOR_DRAG_DURATION = 0.5  # projector_farm 反复拖投影仪到阿哈，缩短拖拽时长
 STABLE_GAP = 0.3      # 判断画面是否稳定:隔这么久再截一张比较
 STABLE_TRIES = 6      # 最多比几次(约 2 秒),还在动就用最后一帧
 STABLE_DIFF = 3.0     # 缩略灰度图整屏逐像素平均差(0~255)低于这个值算稳定
@@ -444,6 +446,7 @@ class Runner:
                                        on_shop_closed=self._on_shop_closed)
         self.prepare.before_deploy = self._stop_before_deploy
         self.prepare.hold = self._hold_action
+        self.prepare.fast = self._is_projector_farm
         if hasattr(device, "hold"):
             device.hold = self._hold_input
         self.prepare.phases = self.phases
@@ -746,8 +749,12 @@ class Runner:
                 return
             time.sleep(0.2)
 
+    def _action_gap(self) -> float:
+        return PROJECTOR_ACTION_GAP if self._is_projector_farm() else ACTION_GAP
+
     def _raw(self, a: Action, boxes: list[TextBox]) -> str:
         """执行一个坐标类操作,返回结果说明。"""
+        gap = self._action_gap()
         if a.mark is not None:
             mark = self._vision_marks.get(a.mark)
             if mark is None:
@@ -802,7 +809,7 @@ class Runner:
             target = chosen or next((b.text for b in boxes if abs(b.x - a.x) <= max(b.w / 2, 0.012)
                            and abs(b.y - a.y) <= max(b.h / 2, 0.012)), None)
             if target:
-                time.sleep(ACTION_GAP)
+                time.sleep(gap)
                 return f"点击「{target}」"
         elif a.type == "drag":
             fixed = next((s for x, y in ((a.x, a.y), (a.x2, a.y2))
@@ -826,13 +833,14 @@ class Runner:
                 if item is None:
                     item = self._item_at(read_items(self._grab().image), a)
             # seconds:拖到目标后按住几秒再松开(黄金大饭店把角色拖到白厄身上要按住约 5 秒才喂食,维护者 2026-11-18)
-            self.device.drag(a.x, a.y, a.x2, a.y2, duration=0.8, hold=min(a.seconds or 0.0, 15.0))
+            duration = PROJECTOR_DRAG_DURATION if self._is_projector_farm() else 0.8
+            self.device.drag(a.x, a.y, a.x2, a.y2, duration=duration, hold=min(a.seconds or 0.0, 15.0))
             if hasattr(self.device, "move"):
                 self.device.move(*REST)   # 指针停在卡上卡面会抬起,下一眼读卡不准
             self._marks.append({"type": "drag", "x": a.x, "y": a.y, "x2": a.x2, "y2": a.y2})
             if from_item_bar:
                 self._items_cache = []    # 消耗后道具栏可能位移,清掉旧缓存等下一次商店收起时重读
-                time.sleep(ACTION_GAP)
+                time.sleep(gap)
                 return self._used_item(a, item)
         elif a.type == "scroll":
             x, y = (a.x if a.x is not None else 0.5), (a.y if a.y is not None else 0.5)
@@ -844,7 +852,7 @@ class Runner:
             self._sleep(min(a.seconds or 3, 60))
         else:
             return f"{action_text(a)}:这里不能用"
-        time.sleep(ACTION_GAP)
+        time.sleep(gap)
         return action_text(a)
 
     @staticmethod
@@ -1347,13 +1355,53 @@ class Runner:
         """projector_farm 在同一备战阶段反复买投影仪/复制阿哈，不能用普通决策轮次上限强制出战。"""
         return 1_000_000 if self._is_projector_farm() else self.prepare_turns + 1
 
-    def _projector_black_market_gold_hint(self, frame) -> str:
-        """projector_farm 在黑市界面监控右下角金币数量（read_gold 读金币图标旁的数字）。"""
-        try:
-            gold = read_gold(frame.image, self.ocr)
-        except Exception:  # noqa: BLE001
-            gold = None
+    def _projector_black_market_gold_hint(self, frame, boxes=None) -> str:
+        """projector_farm 在黑市界面监控右下角金币数量（优先用整屏 OCR 结果，读不到再单独识别）。"""
+        gold = gold_from_boxes(boxes)
+        if gold is None:
+            try:
+                gold = read_gold(frame.image, self.ocr)
+            except Exception:  # noqa: BLE001
+                gold = None
         return f"\n金币 {gold}" if gold is not None else ""
+
+    def _perceive_projector_prepare(self, image, boxes: list[TextBox], node: str | None) -> tuple[str, dict, list[str]]:
+        """projector_farm 备战精简识别：只读金币、道具栏和阵容坐标，跳过装备/商店/羁绊/局面要点。"""
+        gold = gold_from_boxes(boxes)
+        if gold is None:
+            try:
+                gold = read_gold(image, self.ocr)
+            except Exception:  # noqa: BLE001
+                gold = None
+        state: dict = {"hud": Hud(node=node, gold=gold).as_dict()}
+        lines = [Hud(node=node, gold=gold).text()]
+        names: list[str] = []
+        if self.portraits is not None:
+            board = self.portraits.read(image, shop_open=False, back_hint=None)
+            self.prepare.counts = dict(self.portraits.counts)
+            for s in board:
+                if _is_item(s, boxes):
+                    s.name, s.stars, s.score, s.halo, s.cost = "道具(可开启)", 0, max(s.score, 0.01), False, None
+            self._board = board
+            state["board"] = [{"zone": b.zone, "index": b.index, "x": round(b.x, 3), "y": round(b.y, 3),
+                               "name": b.name, "stars": b.stars, "score": round(b.score, 2), "cost": b.cost}
+                              for b in board if not b.empty or b.mark]
+            lines.append(format_board(board, positions=None))
+            names = sorted({b.name for b in board if b.name and not b.name.startswith("道具")})
+        try:
+            items = self._read_items(image, shop_open=False)
+        except Exception as e:  # noqa: BLE001
+            items = []
+            self.log(f"读道具栏出错:{type(e).__name__}: {e}")
+        self._items = items
+        self.ledger.held = [it.name for it in items]
+        if items:
+            state["items"] = [{"slot": it.slot, "id": it.id, "name": it.name, "count": it.count, "score": it.score}
+                              for it in items]
+            lines.append(describe_items(items, shop_open=False))
+        self._last_hud = Hud(node=node, gold=gold)
+        self._note_vitals(None, gold, f"{node or '?'} 备战")
+        return "\n".join(lines), state, names
 
     def _jade_farm_skip_scout(self) -> bool:
         if self._is_projector_farm():
@@ -2341,7 +2389,10 @@ class Runner:
                 hints += "\n- 这是限时商店(左上角是剩余时间而不是「备战阶段」):时间到了自动关闭,期间可以买;不能出战。"
             try:
                 self.prepare.bag_seen = None      # 这一轮没读到装备栏就不核对编号
-                seen, record["state"], names = self.perceive(frame.image, boxes, self._node)
+                if self._is_projector_farm():
+                    seen, record["state"], names = self._perceive_projector_prepare(frame.image, boxes, self._node)
+                else:
+                    seen, record["state"], names = self.perceive(frame.image, boxes, self._node)
                 hints += "\n\n## 程序识别的局面\n" + seen
             except Exception as e:  # noqa: BLE001 - 识别出错不影响模型照常决策
                 self.log(f"[{record['step']}] 局面识别出错:{type(e).__name__}: {e}")
@@ -2359,7 +2410,7 @@ class Runner:
             hints = OVERLAY_HINTS[screen]
         if screen == "black_market" and self._is_projector_farm():
             # 黑市界面没有结构化的「金币 N」文本：直接读右下角金币图标旁的数字并写进提示词
-            hints = (hints + self._projector_black_market_gold_hint(frame)).strip()
+            hints = (hints + self._projector_black_market_gold_hint(frame, boxes)).strip()
         if screen == "garden":
             listed = chimeras.describe(chimeras.read_options(boxes), self._chimeras,
                                        refresh=chimeras.refresh_button(boxes))

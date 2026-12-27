@@ -280,7 +280,7 @@ class PlayController:
 
     def start(self, *, model: str | None = None, effort: str | None = None, difficulty: str | None = None,
               max_steps: int = 700, rounds: int = 1, guide: str | None = None, record: bool = False,
-              resume: bool | None = None) -> dict[str, Any]:
+              resume: bool | None = None, trait_quest: bool = False) -> dict[str, Any]:
         """连续打 rounds 局(每局一个记录目录),中途可以停止。record 时每局各录一个 video.mp4。
         resume 是有未完成的对局时继续还是放弃并结算后开新局,不给用设置里的。"""
         from ..orchestrator.difficulty import HIGHEST, parse_target
@@ -344,7 +344,8 @@ class PlayController:
                     break
                 runner = None
                 try:
-                    runner, run_dir = build_runner(cfg, device, model=model, effort=effort, guide=guide, log=self._log)
+                    runner, run_dir = build_runner(cfg, device, model=model, effort=effort, guide=guide,
+                                                   trait_quest=trait_quest, log=self._log)
                     with self._lock:
                         self._state.update(run_id=run_dir.name, profile=runner.brain.endpoint("default").name, round=i)
                     self._runner = runner      # MCP 的 lookup 工具按这一局的阵容查资料
@@ -366,9 +367,9 @@ class PlayController:
                     outcome, final = runner.outcome, runner.final
                     ep = runner.brain.endpoint("default") if hasattr(runner, "brain") and hasattr(runner.brain, "endpoint") else None
                     from ..trait_quest.adapter import is_trait_quest_model
-                    is_tq = ep is not None and (
+                    is_tq = trait_quest or (ep is not None and (
                         getattr(ep, "format", None) == "trait_quest" or is_trait_quest_model(getattr(ep, "model", None))
-                    )
+                    ))
                     run_summary = runner.summary() if (is_tq and result == "settlement") else None
                     run_id_str = runner.trace.root.name if is_tq else ""
                     runner = None

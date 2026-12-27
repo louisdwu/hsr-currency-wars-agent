@@ -82,9 +82,23 @@ def find_guide(key: str, guides: GuideAdvisor | None = None) -> Guide:
 
 
 def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Effort | None = None,
-                 guide: str | None = None, log=print) -> tuple[Runner, Path]:
+                 guide: str | None = None, trait_quest: bool = False, log=print) -> tuple[Runner, Path]:
     eps = endpoints(cfg, model, effort)
     endpoint = eps["default"]
+    if trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest"):
+        from ..trait_quest.engine import build_llm_quest_prompt
+
+        quest_prompt = build_llm_quest_prompt()
+        if quest_prompt:
+            updated = {}
+            for role, ep in eps.items():
+                if role == "navigator":
+                    updated[role] = ep
+                else:
+                    merged = f"{ep.extra_prompt.strip()}\n\n{quest_prompt}" if ep.extra_prompt.strip() else quest_prompt
+                    updated[role] = ep.model_copy(update={"extra_prompt": merged})
+            eps = updated
+            endpoint = eps["default"]
     memory_store = MemoryStore() if cfg.agent.use_memories else None
     memories = [m for m, _ in memory_store.all()] if memory_store is not None else []
     guides = load_guides() if cfg.agent.use_guides else None
@@ -107,6 +121,7 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                session_id=endpoint.session_id, ocr=ocr.backend,
                difficulty=cfg.agent.difficulty, roles={k: v.name for k, v in eps.items() if k != "default"},
                use_guides=cfg.agent.use_guides, use_memories=cfg.agent.use_memories,
+               trait_quest=trait_quest or None,
                guide=f"{assigned.code} {assigned.title}" if assigned else None,
                started_at=time.strftime("%Y-%m-%d %H:%M:%S"),
                # 跑这局的进程:网页据此判断对局还在不在跑(崩溃、被结束时写不进结束时间)

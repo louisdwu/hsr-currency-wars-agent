@@ -260,6 +260,50 @@ def mark_abandoned() -> None:
         _MACHINE.ctx.reset_run(keep_restarts=True, reason=f"abandoned:{reason}")
 
 
+def build_llm_quest_prompt() -> str:
+    """为 LLM 模型生成当前未完成羁绊任务的目标说明（拼在系统提示词末尾）。"""
+    from .catalog import get_trait_playbook, get_trait_spec
+
+    with _LOCK:
+        machine = get_machine()
+        unfinished = machine.progress.unfinished(machine.cfg)
+        snap = machine.progress.snapshot(machine.cfg)
+    if not unfinished:
+        return ""
+
+    lines = [
+        f"## 本局附加目标：羁绊链路任务（进度 {snap['done']}/{snap['total']}）",
+        "本局必须在 A6 及以上职级 **通关整局**，并尽量在结算时激活以下 **未完成羁绊任务中的至少一项**（达成任一项且通关即计为完成）：",
+    ]
+    for t in unfinished:
+        spec = get_trait_spec(t.trait)
+        pb = get_trait_playbook(t.trait)
+        parts: list[str] = [f"- **{t.trait} {t.count} 档**"]
+        if spec and spec.emblem:
+            rec = "/".join(f"{a}+{b}" for a, b in spec.emblem_recipes[:2])
+            parts.append(f"星徽：{spec.emblem}" + (f"({rec})" if rec else ""))
+        if pb.carries:
+            parts.append(f"主C：{'、'.join(pb.carries[:2])}")
+        if pb.equip_recipes:
+            eqs = "、".join(r[0] for r in pb.equip_recipes[:3])
+            parts.append(f"核心装：{eqs}")
+        if pb.roll_level_override is not None:
+            parts.append(f"推荐搜牌等级：{pb.roll_level_override}级")
+        if pb.preferred_fillers:
+            parts.append(f"常用挂件：{'、'.join(pb.preferred_fillers[:3])}")
+        lines.append("；".join(parts))
+
+    lines.extend(
+        [
+            "### 决策优先级",
+            "1. 开局（1 位面）根据投资环境、投资策略、星徽与发牌，尽快从上述未完成项里锁定最顺的一项；不要去凑已经完成或不在清单里的主羁绊。",
+            "2. 凑齐目标人数只是前提，**通关整局** 才是结算生效条件：血量紧张或战力不足时，先合装备、升星、上强力挂件稳住连胜/血线，再补齐最后 1~2 人。",
+            "3. 有目标羁绊星徽或星徽合成材料时优先留给目标星徽，避免误合成无关装备。",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def get_status() -> dict[str, Any]:
     with _LOCK:
         machine = get_machine()

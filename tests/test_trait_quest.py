@@ -775,6 +775,30 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             )
             self.assertEqual(res["newly_done"], ["少女乐队:4"])
             self.assertTrue(engine.all_quests_done())
+            self.assertEqual(engine.build_llm_quest_prompt(), "")
+
+    def test_build_llm_quest_prompt_lists_unfinished_and_skips_done(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = TraitQuestConfig(
+                targets=(QuestTarget("少女乐队", 4), QuestTarget("小小巨人", 5)),
+                state_path=str(Path(tmp) / "state.json"),
+                stop_when_all_done=True,
+            )
+            store = QuestProgressStore(path=Path(tmp) / "state.json", cfg=cfg)
+            store.record_run_result(
+                cfg=cfg,
+                outcome="通关",
+                final_traits={"少女乐队": 4},
+                observed_max_traits={"少女乐队": 4},
+                active_trait="少女乐队",
+                difficulty="A6-1",
+                run_id="r1",
+            )
+            engine.reset_machine(cfg=cfg, progress=store)
+            prompt = engine.build_llm_quest_prompt()
+            self.assertIn("小小巨人 5 档", prompt)
+            self.assertNotIn("少女乐队 4 档", prompt)
+            self.assertIn("进度 1/2", prompt)
 
 
 if __name__ == "__main__":

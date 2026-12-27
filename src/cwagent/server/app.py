@@ -96,6 +96,7 @@ class PlayIn(BaseModel):
     guide: str | None = Field(None, max_length=200)   # 按这篇攻略打(id);不填由模型自己查
     record: bool = False   # 每局录像,存在对局目录的 video.mp4
     resume: bool | None = None   # 有未完成的对局时继续它;False 先放弃并结算再开新局;不填用设置里的
+    trait_quest: bool = False   # 把未完成的羁绊任务目标注入 LLM 提示词，局末结算记账并在全部完成后停机
 
 
 class StartPrefsIn(BaseModel):
@@ -288,7 +289,7 @@ def create_app(*, config_store: ConfigStore | None = None, knowledge_path: Path 
         try:
             return player.start(model=body.model, effort=body.effort, difficulty=body.difficulty,
                                 max_steps=body.max_steps, rounds=body.rounds, guide=body.guide, record=body.record,
-                                resume=body.resume)
+                                resume=body.resume, trait_quest=body.trait_quest)
         except (RuntimeError, ConfigError) as e:
             raise _bad(e, 409) from None
 

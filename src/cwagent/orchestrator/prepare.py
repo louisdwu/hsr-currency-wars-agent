@@ -237,7 +237,7 @@ class PrepareExecutor:
             if zone == "back" and pos == "前台":
                 notes.append(f"{who}是前台角色,放后台不行动、所有技能失效(右上角亮红点)")
             elif zone == "front" and pos == "后台":
-                notes.append(f"{who}是后台角色,放前台站位不符/挤占前台位(右上角亮红点),请挪回后台")
+                notes.append(f"{who}是后台角色,放前台占前台位(右上角红点);除非攻略前期需站前台挂机制,中后期前台紧张时请挪回后台")
         return ";".join(notes)
 
     def _popup_new(self, occupied: dict[tuple[str, int], str] | None) -> bool:

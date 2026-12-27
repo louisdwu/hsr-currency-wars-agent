@@ -152,7 +152,7 @@ def misplaced(board: list, facts: RoleFacts) -> list[str]:
             if s.zone == "back":
                 out.append(f"后台 {s.index + 1} 号 {s.name}(前台角色站后台不行动、所有技能失效,右上角亮红点)")
             else:
-                out.append(f"前台 {s.index + 1} 号 {s.name}(后台角色站前台,挤占前台位/右上角亮红点,请挪回后台)")
+                out.append(f"前台 {s.index + 1} 号 {s.name}(后台角色站前台,占前台位/右上角红点;除非攻略前期需站前台挂机制如军功,中后期前台紧张时请挪回后台)")
     return out
 
 

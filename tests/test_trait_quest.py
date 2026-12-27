@@ -226,14 +226,15 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 "## 当前界面\n"
                 "程序判断的界面类型:prepare\n"
                 "节点 2-1,小队生命 80,金币 20,等级 4,经验 0/8,上场 4/4\n"
-                "- 前台:1号 火花 1星(1费、前后台) (0.410,0.451);2号 知更鸟 1星(2费、前台) (0.470,0.451)\n"
+                "- 前台:1号 火花 1星(1费、前后台) (0.410,0.451);2号 知更鸟 1星(2费、前台) (0.470,0.451);3号(空) (0.530,0.451)\n"
                 "- 后台:1号 乱破 1星(3费、后台) (0.322,0.638);2号 桂乃芬 1星(1费、前后台) (0.382,0.638)\n"
-                "- 备战席:1号 希露瓦 1星(4费、前台) (0.229,0.845)\n"
+                "- 备战席:1号 希露瓦 1星(4费、前台) (0.229,0.845);2号(空) (0.293,0.845)\n"
             )
             _, args = sm.decide(v)
-            act = args["actions"][0]
-            self.assertEqual(act["type"], "move")
-            self.assertEqual((act["zone"], act["index"], act["to_zone"], act["to_index"]), ("bench", 1, "back", 2))
+            acts = args["actions"]
+            self.assertEqual(len(acts), 2)
+            self.assertEqual((acts[0]["type"], acts[0]["zone"], acts[0]["index"], acts[0]["to_zone"], acts[0]["to_index"]), ("move", "back", 2, "bench", 2))
+            self.assertEqual((acts[1]["type"], acts[1]["zone"], acts[1]["index"], acts[1]["to_zone"], acts[1]["to_index"]), ("move", "bench", 1, "front", 3))
 
     def test_prepare_skips_basic_simple_equipment_categories(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -364,6 +365,53 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             _, args_comp2 = sm.decide(v_comp2)
             self.assertEqual(args_comp2["actions"][0]["type"], "compose")
             self.assertIn("火力风暴潮", args_comp2["actions"][0]["reason"])
+
+    def test_deploy_back_only_unit_replaces_front_via_bench(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-6,小队生命 73,金币 40,等级 4,经验 0/8,上场 4/4\n"
+                "- 前台:1号 星期日 1星(2费、前后台) (0.410,0.451);2号 那刻夏 1星(1费、前台) (0.470,0.451);3号 灵砂 1星(1费、前后台) (0.530,0.451);4号 镜流 1星(3费、前后台) (0.590,0.451)\n"
+                "- 后台:1号(空) (0.322,0.638)\n"
+                "- 备战席:1号(空) (0.229,0.845);2号 白露 1星(2费、后台) (0.293,0.845)\n"
+            )
+            _, args = sm.decide(v)
+            acts = args["actions"]
+            # 不能把后台专属的白露直接拖到前台灵砂头上；应先下场灵砂，再上白露到后台
+            self.assertEqual(len(acts), 2)
+            self.assertEqual((acts[0]["type"], acts[0]["zone"], acts[0]["index"], acts[0]["to_zone"]), ("move", "front", 3, "bench"))
+            self.assertEqual((acts[1]["type"], acts[1]["zone"], acts[1]["index"], acts[1]["to_zone"]), ("move", "bench", 2, "back"))
+
+    def test_resume_boardless_screen_switches_back_to_board_trait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(
+                tmp,
+                targets=(QuestTarget("少女乐队", 4), QuestTarget("连击", 6)),
+            )
+            # 重启先落到无棋盘的遭遇界面（暂选默认 少女乐队，但未 committed）
+            v_enc = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:encounter_choice\n"
+                "## 条目说明\n"
+                "- [遭遇] 金币:获得金币\n"
+                "## 截图标号\n"
+                "1=金币;2=选择\n"
+            )
+            sm.decide(v_enc)
+            self.assertFalse(sm.ctx.target_committed)
+            # 进入 1-7 备战看到真实棋盘（3 个连击 vs 1 个少女乐队），即使分差 < 30 也应立即切回连击
+            v_prep = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-7,小队生命 61,金币 30,等级 4,经验 0/8,上场 4/4\n"
+                "- 前台:1号 星期日 1星(2费、前后台) (0.410,0.451);2号 那刻夏 1星(1费、前台) (0.470,0.451);3号 镜流 1星(3费、前后台) (0.530,0.451);4号 知更鸟 1星(2费、前台) (0.590,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+            )
+            sm.decide(v_prep)
+            self.assertEqual(sm.ctx.target_trait, "连击")
+            self.assertTrue(sm.ctx.target_committed)
 
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

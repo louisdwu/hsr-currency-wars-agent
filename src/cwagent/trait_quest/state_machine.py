@@ -105,6 +105,7 @@ class QuestContext:
     target_trait: str = ""
     target_count: int = 0
     target_locked: bool = False
+    target_committed: bool = False
     last_node: str = ""
     plane: int = 1
     best_board_counts: dict[str, int] = field(default_factory=dict)
@@ -120,6 +121,10 @@ class QuestContext:
     unknown_streak: int = 0
     last_reset_reason: str = ""
     last_ready_counts: dict[str, int] = field(default_factory=dict)
+    failed_moves: set[tuple[str, int, str, int, str]] = field(default_factory=set)
+    failed_moves_node: str = ""
+    last_sent_move: tuple[str, int, str, int, str] | None = None
+    last_board_snapshot: tuple[tuple[str, int, str], ...] = ()
 
     def reset_run(self, *, keep_restarts: bool = True, reason: str = "") -> None:
         self.run_seq += 1
@@ -127,6 +132,7 @@ class QuestContext:
         self.target_trait = ""
         self.target_count = 0
         self.target_locked = False
+        self.target_committed = False
         self.last_node = ""
         self.plane = 1
         self.best_board_counts.clear()
@@ -142,6 +148,10 @@ class QuestContext:
         self.unknown_streak = 0
         self.last_reset_reason = reason
         self.last_ready_counts.clear()
+        self.failed_moves.clear()
+        self.failed_moves_node = ""
+        self.last_sent_move = None
+        self.last_board_snapshot = ()
 
 
 class TraitQuestStateMachine:
@@ -229,8 +239,16 @@ class TraitQuestStateMachine:
         if current is None:
             self.ctx.target_trait = best.trait
             self.ctx.target_count = best.count
+            if best_score > 8 or (view.screen == "prepare" and view.board_units()):
+                self.ctx.target_committed = best_score >= 18
             return best
         cur_score = self._score_target_fit(current, view)
+        # 若此前是在无棋盘界面（如重启落到遭遇/补给）暂选的默认目标，一旦看到真实棋盘或更高分匹配立即切换
+        if not self.ctx.target_committed and best.trait != current.trait and best_score > cur_score:
+            self.ctx.target_trait = best.trait
+            self.ctx.target_count = best.count
+            self.ctx.target_committed = best_score >= 18
+            return best
         if (
             self.cfg.allow_dynamic_switch_plane1
             and view.plane <= 1
@@ -239,7 +257,10 @@ class TraitQuestStateMachine:
         ):
             self.ctx.target_trait = best.trait
             self.ctx.target_count = best.count
+            self.ctx.target_committed = True
             return best
+        if not self.ctx.target_committed and (view.board_units() or cur_score >= 18):
+            self.ctx.target_committed = True
         return current
 
     def _distinct_members_owned(self, view: GameView, trait: str) -> set[str]:
@@ -263,10 +284,31 @@ class TraitQuestStateMachine:
         return [eq for eq in view.equipment if _is_target_emblem(eq.name, trait)]
 
     def _sync_facts(self, view: GameView) -> None:
+        if view.node and view.node != self.ctx.failed_moves_node:
+            self.ctx.failed_moves.clear()
+            self.ctx.failed_moves_node = view.node
+            self.ctx.last_sent_move = None
         if view.node:
             self.ctx.last_node = view.node
         if view.plane:
             self.ctx.plane = view.plane
+        # 检测上一步 move 是否因站位限制等原因完全没有生效（棋盘+备战席快照不变）
+        if view.screen == "prepare" and view.board_units():
+            snap = tuple(
+                sorted(
+                    (u.zone, u.index, norm_name(u.name))
+                    for u in view.all_units()
+                    if u.name
+                )
+            )
+            if self.ctx.last_sent_move is not None and snap == self.ctx.last_board_snapshot:
+                self.ctx.failed_moves.add(self.ctx.last_sent_move)
+            elif self.ctx.last_board_snapshot and snap != self.ctx.last_board_snapshot:
+                # 棋盘实际发生变化，允许后续重试新的布局
+                self.ctx.last_sent_move = None
+            self.ctx.last_board_snapshot = snap
+        else:
+            self.ctx.last_sent_move = None
         # 追踪所有未完成任务的场上最高人数（辅助核对）
         for t in self._unfinished():
             cnt = self._board_trait_count(view, t.trait)
@@ -933,26 +975,29 @@ class TraitQuestStateMachine:
             return []
         return [{"type": "buy", "slot": best.slot, "reason": f"购入 {best.name}"}]
 
-    def _plan_deploy(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+    def _plan_deploy(self, view: GameView, target: QuestTarget) -> list[dict[str, Any]]:
         spec = get_trait_spec(target.trait)
         board = view.board_units()
         bench = view.bench_units()
         if not bench:
-            return None
+            return []
         board_norms = {norm_name(u.name) for u in board if u.name}
         pop_cur = view.pop_cur if view.pop_cur is not None else len(board)
         pop_cap = view.pop_cap if view.pop_cap is not None else 4
         empty_front = view.empty_slots("front")
         empty_back = view.empty_slots("back")
+        empty_bench = view.empty_slots("bench")
 
-        def want_slot(pos: str) -> tuple[str, int] | None:
-            if pos == "前台" and empty_front:
+        def want_slot(pref_pos: str, legal_pos: str) -> tuple[str, int] | None:
+            can_front = legal_pos in ("前台", "前后台", "")
+            can_back = legal_pos in ("后台", "前后台", "")
+            if pref_pos == "前台" and can_front and empty_front:
                 return "front", empty_front[0].index
-            if pos == "后台" and empty_back:
+            if pref_pos == "后台" and can_back and empty_back:
                 return "back", empty_back[0].index
-            if empty_front:
+            if can_front and empty_front:
                 return "front", empty_front[0].index
-            if empty_back:
+            if can_back and empty_back:
                 return "back", empty_back[0].index
             return None
 
@@ -962,77 +1007,119 @@ class TraitQuestStateMachine:
             u for u in bench
             if u.name and is_member_of(u.name, target.trait) and norm_name(u.name) not in board_norms and not u.fixed
         ]
-        if missing_on_board:
-            missing_on_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
-            cand = missing_on_board[0]
+        missing_on_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
+        for cand in missing_on_board:
             mi = spec.member(cand.name) if spec else None
-            pos = pb.position_for(cand.name) or (mi.position if mi else (cand.position or "前后台"))
+            legal_pos = mi.position if mi else (cand.position or "前后台")
+            pref_pos = pb.position_for(cand.name) or legal_pos
             if pop_cur < pop_cap:
-                slot = want_slot(pos)
+                slot = want_slot(pref_pos, legal_pos)
                 if slot is not None:
-                    return {
+                    sig = ("bench", cand.index, slot[0], slot[1], norm_name(cand.name))
+                    if sig in self.ctx.failed_moves:
+                        continue
+                    self.ctx.last_sent_move = sig
+                    return [{
                         "type": "move",
                         "zone": "bench",
                         "index": cand.index,
                         "to_zone": slot[0],
                         "to_index": slot[1],
                         "reason": f"部署目标成员 {cand.name} ({target.trait})",
-                    }
-            # 人口已满：换下场上一个非目标低价值角色
+                    }]
+            # 人口已满：换下场上一个非目标低价值角色（严格遵守前后排合法性）
             owners = self.ctx.equipped_emblems.get(target.trait) or set()
             swappable = [
                 u for u in board
                 if u.name and not u.fixed and not is_member_of(u.name, target.trait)
             ]
             if swappable:
-                # 优先不换掉戴着目标星徽的人，其次保留本任务主 C/推荐挂件
-                swappable.sort(
-                    key=lambda u: (
+                def _swap_sort_key(u: UnitSlot) -> tuple[int, int, int, int, int, int]:
+                    return (
+                        0 if _zone_matches(legal_pos, u.zone) else 1,
                         1 if norm_name(u.name) in owners else 0,
                         1 if pb.carry_rank(u.name) > 0 else 0,
                         1 if pb.filler_rank(u.name) > 0 else 0,
                         u.stars,
                         u.cost or 1,
                     )
-                )
-                out = swappable[0]
-                return {
-                    "type": "move",
-                    "zone": "bench",
-                    "index": cand.index,
-                    "to_zone": out.zone,
-                    "to_index": out.index,
-                    "reason": f"用目标成员 {cand.name} 替换 {out.name} 以推进 {target.trait}",
-                }
+                swappable.sort(key=_swap_sort_key)
+                # 1a) 同区域直接替换
+                for out in swappable:
+                    if not _zone_matches(legal_pos, out.zone):
+                        continue
+                    sig = ("bench", cand.index, out.zone, out.index, norm_name(cand.name))
+                    if sig in self.ctx.failed_moves:
+                        continue
+                    self.ctx.last_sent_move = sig
+                    return [{
+                        "type": "move",
+                        "zone": "bench",
+                        "index": cand.index,
+                        "to_zone": out.zone,
+                        "to_index": out.index,
+                        "reason": f"用目标成员 {cand.name} 替换 {out.name} 以推进 {target.trait}",
+                    }]
+                # 1b) 跨区域（如后台专属白露替换前台灵砂）：先下场至空备战席，再把目标上到合法空位
+                legal_slot = want_slot(pref_pos, legal_pos)
+                if legal_slot is not None and empty_bench:
+                    out = swappable[0]
+                    bench_slot = empty_bench[0].index
+                    sig = (out.zone, out.index, "bench", bench_slot, norm_name(out.name))
+                    if sig not in self.ctx.failed_moves:
+                        self.ctx.last_sent_move = sig
+                        return [
+                            {
+                                "type": "move",
+                                "zone": out.zone,
+                                "index": out.index,
+                                "to_zone": "bench",
+                                "to_index": bench_slot,
+                                "reason": f"下场 {out.name} 腾出人口给 {cand.name}",
+                            },
+                            {
+                                "type": "move",
+                                "zone": "bench",
+                                "index": cand.index,
+                                "to_zone": legal_slot[0],
+                                "to_index": legal_slot[1],
+                                "reason": f"部署目标成员 {cand.name} ({target.trait}) 至合法{legal_pos}",
+                            },
+                        ]
 
-        # 2) 人口还有空位：上阵最强非固定备战席角色稳战力（优先本任务主 C / 推荐挂件）
+        # 2) 人口还有空位：上阵最强非固定备战席角色稳战力（严格遵守前后排合法性）
         if pop_cur < pop_cap and (empty_front or empty_back):
             fillers = [u for u in bench if u.name and not u.fixed and not u.is_item]
-            if fillers:
-                fillers.sort(
-                    key=lambda u: (
-                        1 if is_member_of(u.name, target.trait) else 0,
-                        pb.carry_rank(u.name),
-                        pb.filler_rank(u.name),
-                        u.stars,
-                        STRONG_FILLERS.get(u.name, 0),
-                        u.cost or 1,
-                    ),
-                    reverse=True,
-                )
-                cand = fillers[0]
-                pos = pb.position_for(cand.name) or cand.position or "前后台"
-                slot = want_slot(pos)
+            fillers.sort(
+                key=lambda u: (
+                    1 if is_member_of(u.name, target.trait) else 0,
+                    pb.carry_rank(u.name),
+                    pb.filler_rank(u.name),
+                    u.stars,
+                    STRONG_FILLERS.get(u.name, 0),
+                    u.cost or 1,
+                ),
+                reverse=True,
+            )
+            for cand in fillers:
+                mi = spec.member(cand.name) if spec else None
+                legal_pos = mi.position if mi else (cand.position or "前后台")
+                pref_pos = pb.position_for(cand.name) or legal_pos
+                slot = want_slot(pref_pos, legal_pos)
                 if slot is not None:
-                    return {
+                    sig = ("bench", cand.index, slot[0], slot[1], norm_name(cand.name))
+                    if sig in self.ctx.failed_moves:
+                        continue
+                    self.ctx.last_sent_move = sig
+                    return [{
                         "type": "move",
                         "zone": "bench",
                         "index": cand.index,
                         "to_zone": slot[0],
                         "to_index": slot[1],
                         "reason": f"填满人口：部署 {cand.name}",
-                    }
-        return None
+                    }]
+        return []
 
     def _plan_sell_for_interest(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
         gold = view.gold
@@ -1072,9 +1159,9 @@ class TraitQuestStateMachine:
             return {"actions": buys}
 
         # 5) 部署目标成员并填满人口
-        dep = self._plan_deploy(view, target)
-        if dep is not None:
-            return {"actions": [dep]}
+        deps = self._plan_deploy(view, target)
+        if deps:
+            return {"actions": deps}
 
         # 6) 升级买经验（凑够目标人口与 4/5 费刷新概率）
         gold = view.gold if view.gold is not None else 0

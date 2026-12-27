@@ -59,6 +59,15 @@ KNOWN_SCREENS = frozenset(
         "prepare",
         "black_market",
         "rail_shop",
+        "dance",
+        "ranger",
+        "garden",
+        "hack",
+        "dragon_bond",
+        "clara_mod",
+        "mentor",
+        "equipment_reward",
+        "privilege_choice",
         "tap_continue",
         "quit_dialog",
         "abandon_confirm",
@@ -802,6 +811,186 @@ class TraitQuestStateMachine:
             if m is not None:
                 return {"actions": [{"type": "click", "mark": m, "reason": f"黑市购买：{kw}"}]}
         return {"actions": [{"type": "click", "x": BLACK_MARKET_CLOSE[0], "y": BLACK_MARKET_CLOSE[1], "reason": "关闭黑市返回备战"}]}
+
+    # ── 盖在备战上的羁绊与奖励弹窗 ──────────────────────────────────────────
+
+    _OVERLAY_NOISE = frozenset((
+        "详情", "查看详情", "确认", "确定", "确认选择", "确认更换", "取消", "返回", "返回备战界面",
+        "收起", "展开", "出战", "商店", "刷新", "购买经验", "开启", "梦境交织", "奇兽花园",
+        "巡海游侠", "双龙吟", "机心巧匠", "骇入效果", "从师", "选择装备", "特权赋予卡",
+        "连击", "召唤", "治疗", "追击", "持续伤害", "击破", "群攻", "欢愉", "反击", "能量",
+        "小小巨人", "小小巨", "幻月游戏·愿力", "少女乐队", "开拓银轨", "星间旅人", "仙舟舰队",
+        "云上五骁", "奇美拉", "选择奇美拉",
+    ))
+
+    def _popup_confirm_action(self, view: GameView, *, fallback_xy: tuple[float, float] = (0.777, 0.555), reason: str = "确认选择") -> dict[str, Any]:
+        for pat in (r"^确认选择$", r"^确认更换$", r"^确认$", r"^确定$"):
+            m = view.mark_of(pat)
+            if m is not None:
+                return {"type": "click", "mark": m, "reason": reason}
+        if any(k in view.raw_text for k in ("确认选择", "确认更换")):
+            text = "确认更换" if "确认更换" in view.raw_text else "确认选择"
+            return {"type": "click_text", "text": text, "reason": reason}
+        return {"type": "click", "x": fallback_xy[0], "y": fallback_xy[1], "reason": reason}
+
+    def _popup_role_score(self, name: str, target: QuestTarget) -> int:
+        norm = norm_name(name)
+        pb = get_trait_playbook(target.trait)
+        sc = 0
+        if is_member_of(name, target.trait):
+            sc += 50
+        if any(norm_name(c) == norm for c in pb.carries):
+            sc += 30
+        if any(norm_name(f) == norm for f in pb.preferred_fillers):
+            sc += 15
+        if norm in STRONG_FILLERS:
+            sc += 8
+        return sc
+
+    def _overlay_candidates(self, view: GameView) -> list[tuple[int, str]]:
+        cands: list[tuple[int, str]] = []
+        for mid, raw in sorted((view.marks or {}).items()):
+            lbl = (raw or "").strip()
+            if not lbl or lbl in self._OVERLAY_NOISE:
+                continue
+            if re.fullmatch(r"[\d./:+\-\s%xX×]+", lbl):
+                continue
+            if any(lbl.startswith(p) for p in ("请选择", "累计消耗", "点击", "已选择", "返回", "收起", "Lv.", "UID:", "W1-", "W2-", "W3-")):
+                continue
+            cands.append((mid, lbl))
+        return cands
+
+    def _handle_dance(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.776, 0.532), reason="确认梦境交织共舞")
+        need_pick = ("请选择2名" in view.raw_text) or view.confirm_grey
+        if not need_pick:
+            return {"actions": [confirm_act]}
+        cands = self._overlay_candidates(view)
+        cands.sort(key=lambda item: (-self._popup_role_score(item[1], target), item[0]))
+        if len(cands) >= 2:
+            pick = cands[:2]
+            return {
+                "actions": [
+                    {"type": "click", "mark": pick[0][0], "reason": f"梦境交织选择「{pick[0][1]}」"},
+                    {"type": "click", "mark": pick[1][0], "reason": f"梦境交织选择「{pick[1][1]}」"},
+                    confirm_act,
+                ]
+            }
+        # 未识别够 2 名标号时，直接使用实测双卡坐标（花火/大丽花弹窗）
+        return {
+            "actions": [
+                {"type": "click", "x": 0.483, "y": 0.331, "reason": "梦境交织选择第1名共舞角色"},
+                {"type": "click", "x": 0.607, "y": 0.331, "reason": "梦境交织选择第2名共舞角色"},
+                confirm_act,
+            ]
+        }
+
+    def _handle_ranger(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.780, 0.530), reason="确认巡海游侠任命")
+        cands = self._overlay_candidates(view)
+        if cands:
+            cands.sort(key=lambda item: (-self._popup_role_score(item[1], target), item[0]))
+            best = cands[0]
+            return {"actions": [{"type": "click", "mark": best[0], "reason": f"巡海游侠任命「{best[1]}」"}, confirm_act]}
+        return {"actions": [{"type": "click", "x": 0.483, "y": 0.330, "reason": "巡海游侠任命第1名候选"}, confirm_act]}
+
+    def _handle_garden(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.777, 0.555), reason="确认奇兽花园奇美拉")
+        if "程序读到的奇美拉" in view.raw_text:
+            chimeras = re.findall(
+                r"^\s*\d+\.\s*([^\s(]+)\s*\(([0-9.]+),([0-9.]+)\):(.+)$",
+                view.raw_text,
+                re.M,
+            )
+            if chimeras:
+                def _score_chimera(item: tuple[str, str, str, str]) -> tuple[int, float]:
+                    name, x_s, _, desc = item
+                    sc = 0
+                    if target.trait and target.trait in desc:
+                        sc += 25
+                    for kw, w in (("幸运一击", 8), ("暴击", 6), ("攻击", 5), ("伤害", 5), ("速度", 5), ("能量", 5), ("金币", 4), ("免费刷新", 3)):
+                        if kw in desc:
+                            sc += w
+                    return (sc, -float(x_s))
+
+                best_name, bx, by, _ = max(chimeras, key=_score_chimera)
+                return {
+                    "actions": [
+                        {"type": "click", "x": float(bx), "y": float(by), "reason": f"选择奇美拉「{best_name}」"},
+                        confirm_act,
+                    ]
+                }
+        if "连携效果" in view.raw_text and "第三张" in view.raw_text:
+            return {"actions": [{"type": "click", "x": 0.500, "y": 0.710, "reason": "关闭遮挡的奇美拉详情面板"}]}
+        cands = self._overlay_candidates(view)
+        if cands:
+            best = cands[0]
+            return {"actions": [{"type": "click", "mark": best[0], "reason": f"选择奇美拉「{best[1]}」"}, confirm_act]}
+        return {"actions": [{"type": "click", "x": 0.330, "y": 0.372, "reason": "选择左侧奇美拉卡"}, confirm_act]}
+
+    def _handle_hack(self, view: GameView) -> dict[str, Any]:
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.777, 0.555), reason="确认骇入效果")
+        options = [
+            (mid, (raw or "").strip())
+            for mid, raw in sorted((view.marks or {}).items())
+            if "破解芯片" in (raw or "") or "数据拷贝" in (raw or "")
+        ]
+        if options:
+            pref = next((o for o in options if "数据拷贝" in o[1]), options[0])
+            return {"actions": [{"type": "click", "mark": pref[0], "reason": f"选择骇入效果「{pref[1]}」"}, confirm_act]}
+        return {"actions": [{"type": "click", "x": 0.680, "y": 0.375, "reason": "选择右侧骇入效果"}, confirm_act]}
+
+    def _handle_dragon_bond(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.780, 0.550), reason="确认双龙吟羁绊")
+        base_order = ["连击", "治疗", "召唤", "反击"]
+        order = ([target.trait] + [x for x in base_order if x != target.trait]) if target.trait in base_order else base_order
+        for b in order:
+            m = view.mark_of(rf"^{re.escape(b)}$")
+            if m is not None:
+                return {"actions": [{"type": "click", "mark": m, "reason": f"双龙吟选择「{b}」"}, confirm_act]}
+        return {"actions": [{"type": "click", "x": 0.610, "y": 0.330, "reason": "双龙吟选择羁绊卡"}, confirm_act]}
+
+    def _handle_mentor(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.780, 0.550), reason="确认从师角色")
+        cands = self._overlay_candidates(view)
+        if cands:
+            cands.sort(key=lambda item: (-self._popup_role_score(item[1], target), item[0]))
+            best = cands[0]
+            return {"actions": [{"type": "click", "mark": best[0], "reason": f"从师选择「{best[1]}」"}, confirm_act]}
+        return {"actions": [{"type": "click", "x": 0.350, "y": 0.450, "reason": "从师选择左侧角色"}, confirm_act]}
+
+    def _handle_simple_overlay(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        pb = get_trait_playbook(target.trait)
+        spec = get_trait_spec(target.trait)
+        confirm_act = self._popup_confirm_action(view, fallback_xy=(0.777, 0.555), reason=f"确认{view.screen}")
+        cands = self._overlay_candidates(view)
+        if cands:
+            def _score_item(item: tuple[int, str]) -> tuple[int, int]:
+                mid, lbl = item
+                base_lbl = lbl.replace("·特权", "").strip()
+                sc = 0
+                if spec and spec.emblem and spec.emblem in lbl:
+                    sc += 100
+                if target.trait and target.trait in lbl:
+                    sc += 40
+                if view.screen == "clara_mod" and ("0" in lbl or "免费" in lbl):
+                    sc += 25
+                if "财富宝钻" in lbl:
+                    sc += 30
+                for idx, rec in enumerate(pb.equip_recipes):
+                    if rec[0] in base_lbl:
+                        sc += max(10, 60 - idx * 4)
+                        break
+                if "·特权" in lbl:
+                    sc += 12
+                return (sc, -mid)
+
+            best = max(cands, key=_score_item)
+            actions: list[dict[str, Any]] = [{"type": "click", "mark": best[0], "reason": f"{view.screen} 选择「{best[1]}」"}]
+            if any(k in view.raw_text for k in ("确认选择", "确认更换", "确认")):
+                actions.append(confirm_act)
+            return {"actions": actions}
+        return {"actions": [confirm_act]}
 
     # ── 备战阶段核心规划 ────────────────────────────────────────────────────
 
@@ -1554,6 +1743,20 @@ class TraitQuestStateMachine:
             res = self._handle_black_market(view, target)
         elif view.screen == "rail_shop":
             res = {"actions": [{"type": "click", "x": BLACK_MARKET_CLOSE[0], "y": BLACK_MARKET_CLOSE[1], "reason": "关闭开拓商店返回备战"}]}
+        elif view.screen == "dance":
+            res = self._handle_dance(view, target)
+        elif view.screen == "ranger":
+            res = self._handle_ranger(view, target)
+        elif view.screen == "garden":
+            res = self._handle_garden(view, target)
+        elif view.screen == "hack":
+            res = self._handle_hack(view)
+        elif view.screen == "dragon_bond":
+            res = self._handle_dragon_bond(view, target)
+        elif view.screen == "mentor":
+            res = self._handle_mentor(view, target)
+        elif view.screen in ("clara_mod", "equipment_reward", "privilege_choice"):
+            res = self._handle_simple_overlay(view, target)
         elif view.screen == "prepare":
             res = self._prepare(view, target)
         else:

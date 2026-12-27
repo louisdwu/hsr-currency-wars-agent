@@ -660,6 +660,79 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(act["type"], "click")
             self.assertEqual((act["x"], act["y"]), (0.006, 0.011))
 
+    def test_overlay_popups_dance_ranger_dragon_bond_garden_hack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp)
+            # 1) dance: 2名候选且确认灰色 -> 依次点击两张标号卡再点确认选择
+            v_dance = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:dance\n"
+                "请选择2名共舞的角色\n"
+                "「确认选择」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+                "## 截图标号\n"
+                "1=花火;2=大丽花;3=详情;4=确认选择\n"
+            )
+            _, args = sm.decide(v_dance)
+            acts = args["actions"]
+            self.assertEqual(len(acts), 3)
+            self.assertEqual({acts[0]["mark"], acts[1]["mark"]}, {1, 2})
+            self.assertEqual(acts[2]["mark"], 4)
+
+            # 2) ranger: 选中候选并确认
+            v_ranger = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:ranger\n"
+                "## 截图标号\n"
+                "1=波提欧;2=知更鸟;3=确认选择\n"
+            )
+            _, args_r = sm.decide(v_ranger)
+            self.assertEqual(args_r["actions"][0]["type"], "click")
+            self.assertEqual(args_r["actions"][-1]["mark"], 3)
+
+            # 3) dragon_bond: 优先目标羁绊（此处目标为连击/少女乐队，连击排第一）
+            v_db = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:dragon_bond\n"
+                "## 截图标号\n"
+                "1=召唤;2=治疗;3=连击;4=反击;5=确认选择\n"
+            )
+            _, args_db = sm.decide(v_db)
+            self.assertEqual(args_db["actions"][0]["mark"], 3)
+            self.assertEqual(args_db["actions"][1]["mark"], 5)
+
+            # 4) garden: 按奇美拉坐标选择输出词条更高的一张
+            v_garden = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:garden\n"
+                "## 程序读到的奇美拉\n"
+                "1. 奇美拉甲 (0.330,0.372):生命值提高\n"
+                "2. 奇美拉乙 (0.540,0.372):幸运一击与暴击伤害提高\n"
+                "## 截图标号\n"
+                "1=确认选择\n"
+            )
+            _, args_g = sm.decide(v_garden)
+            self.assertEqual(args_g["actions"][0]["x"], 0.54)
+            self.assertEqual(args_g["actions"][1]["mark"], 1)
+
+            # 5) hack: 优先数据拷贝
+            v_hack = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:hack\n"
+                "## 截图标号\n"
+                "1=破解芯片;2=数据拷贝;3=确认选择\n"
+            )
+            _, args_h = sm.decide(v_hack)
+            self.assertEqual(args_h["actions"][0]["mark"], 2)
+            self.assertEqual(args_h["actions"][1]["mark"], 3)
+
+            # 6) clara_mod / privilege_choice / mentor / equipment_reward 不再暂停
+            for scr in ("clara_mod", "privilege_choice", "mentor", "equipment_reward"):
+                v_s = _msg(
+                    f"## 当前界面\n程序判断的界面类型:{scr}\n## 截图标号\n1=选项A;2=确认选择\n"
+                )
+                _, args_s = sm.decide(v_s)
+                self.assertNotEqual(args_s["actions"][0]["type"], "pause", scr)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

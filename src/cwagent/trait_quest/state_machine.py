@@ -141,6 +141,8 @@ class QuestContext:
     last_sent_move: tuple[str, int, str, int, str] | None = None
     last_board_snapshot: tuple[tuple[str, int, str], ...] = ()
     taken_boxes: set[tuple[str, int]] = field(default_factory=set)
+    full_equip_hosts: set[str] = field(default_factory=set)
+    last_equip_host: str = ""
 
     def reset_run(self, *, keep_restarts: bool = True, reason: str = "") -> None:
         self.run_seq += 1
@@ -170,6 +172,8 @@ class QuestContext:
         self.last_sent_move = None
         self.last_board_snapshot = ()
         self.taken_boxes.clear()
+        self.full_equip_hosts.clear()
+        self.last_equip_host = ""
 
 
 class TraitQuestStateMachine:
@@ -336,6 +340,13 @@ class TraitQuestStateMachine:
         lt = view.last_tool_text or ""
         for m_bx in re.finditer(r"从备战席\s*(\d+)\s*号的道具里拿[^\n]*(?:拿到|是空的)", lt):
             self.ctx.taken_boxes.add((view.node, int(m_bx.group(1))))
+        # 检测上一次穿戴是否因目标角色装备槽已满（3件）失败，避免后续反复给满装主 C 塞装备
+        if "装备栏没有变化" in lt or "装备可能已经满了" in lt:
+            if self.ctx.last_equip_host:
+                self.ctx.full_equip_hosts.add(self.ctx.last_equip_host)
+                self.ctx.last_equip_host = ""
+        elif "给了" in lt and "装备" in lt:
+            self.ctx.last_equip_host = ""
         # 从工具执行结果里确认刚完成的星徽穿戴（回执格式：「装备 2号 → 前台2号:星间旅人星徽 给了 那刻夏」）
         if "装备" in lt and "星徽" in lt:
             for t in self.cfg.active_targets():
@@ -945,17 +956,21 @@ class TraitQuestStateMachine:
         board = view.board_units()
         if not board or not view.equipment:
             return None
+        avail_board = [u for u in board if u.name and norm_name(u.name) not in self.ctx.full_equip_hosts]
+        if not avail_board:
+            return None
         # 1) 优先穿戴目标星徽给非本羁绊的已上场角色
         emblems = self._emblems_in_bag(view, target.trait)
         if emblems:
             owners = self.ctx.equipped_emblems.get(target.trait) or set()
             cands = [
-                u for u in board
+                u for u in avail_board
                 if u.name and not is_member_of(u.name, target.trait) and norm_name(u.name) not in owners
             ]
             if cands:
                 cands.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
                 host = cands[0]
+                self.ctx.last_equip_host = norm_name(host.name)
                 return {
                     "type": "equip",
                     "item": emblems[0].index,
@@ -981,8 +996,9 @@ class TraitQuestStateMachine:
                 if pref_hosts:
                     for pname in pref_hosts:
                         pn = norm_name(pname)
-                        host = next((u for u in board if u.name and norm_name(u.name) == pn), None)
+                        host = next((u for u in avail_board if u.name and norm_name(u.name) == pn), None)
                         if host is not None:
+                            self.ctx.last_equip_host = norm_name(host.name)
                             return {
                                 "type": "equip",
                                 "item": eq.index,
@@ -990,18 +1006,19 @@ class TraitQuestStateMachine:
                                 "index": host.index,
                                 "reason": f"按 {target.trait} 攻略将 {eq.name} 穿给 {host.name}",
                             }
-            if len(combat_items) >= 2 or view.plane >= 2 or any(pb.carry_rank(u.name) > 0 for u in board if u.name):
+            if len(combat_items) >= 2 or view.plane >= 2 or any(pb.carry_rank(u.name) > 0 for u in avail_board if u.name):
                 eq = next((e for e in combat_items if _norm_eq(e.name) not in avoid), None)
                 if eq is not None:
-                    carry_board = [u for u in board if u.name and pb.carry_rank(u.name) > 0]
+                    carry_board = [u for u in avail_board if u.name and pb.carry_rank(u.name) > 0]
                     if carry_board:
                         carry_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
                         host = carry_board[0]
                     else:
-                        target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
-                        pool = target_board or board
+                        target_board = [u for u in avail_board if u.name and is_member_of(u.name, target.trait)]
+                        pool = target_board or avail_board
                         pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
                         host = pool[0]
+                    self.ctx.last_equip_host = norm_name(host.name)
                     return {
                         "type": "equip",
                         "item": eq.index,
@@ -1013,10 +1030,11 @@ class TraitQuestStateMachine:
         if view.plane >= 2:
             spare_emblems = [e for e in view.equipment if _is_emblem_name(e.name) and not _is_target_emblem(e.name, target.trait)]
             if spare_emblems:
-                non_carry = [u for u in board if u.name and pb.carry_rank(u.name) == 0]
-                pool = non_carry or board
+                non_carry = [u for u in avail_board if u.name and pb.carry_rank(u.name) == 0]
+                pool = non_carry or avail_board
                 pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
                 host = pool[0]
+                self.ctx.last_equip_host = norm_name(host.name)
                 return {
                     "type": "equip",
                     "item": spare_emblems[0].index,

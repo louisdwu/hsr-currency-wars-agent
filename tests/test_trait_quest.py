@@ -581,6 +581,35 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("那刻夏", sm.ctx.equipped_emblems.get("星间旅人", set()))
             self.assertEqual(sm._board_trait_count(v, "星间旅人"), 2)
 
+    def test_full_equip_host_skipped_after_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("星间旅人", 6),), lock_target="星间旅人")
+            board_txt = (
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-6,小队生命 11,金币 10,等级 7,经验 0/52,上场 2/7\n"
+                "- 前台:1号 大黑塔 2星(2费、前台) (0.410,0.451);2号 波提欧 1星(1费、前台) (0.470,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 热血沸腾拳(进阶装备) (0.961,0.230)\n"
+            )
+            # 第一次给大黑塔穿
+            _, a1 = sm.decide(_msg(board_txt))
+            self.assertEqual(a1["actions"][0]["index"], 1)
+            # 回执提示装备栏没有变化/已满后，下次自动改穿给波提欧
+            _, a2 = sm.decide(
+                _msg(
+                    board_txt,
+                    tool=(
+                        "## 执行结果\n"
+                        "- 装备 1号 → 前台1号(热血沸腾拳):装备栏没有变化,可能没装上(角色的装备可能已经满了)\n"
+                        "## 现在的界面\n"
+                        "程序判断的界面类型:prepare\n"
+                    ),
+                )
+            )
+            self.assertEqual(a2["actions"][0]["type"], "equip")
+            self.assertEqual(a2["actions"][0]["index"], 2)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

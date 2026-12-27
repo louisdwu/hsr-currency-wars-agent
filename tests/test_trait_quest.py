@@ -849,6 +849,8 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("永动机", pg)
             self.assertIn("主角光环优先按已挂攻略决定", pg)
             self.assertIn("spotlight_replace", pg)
+            self.assertIn("绝不能以「现在没利息档」为由花光钱", pg)
+            self.assertIn("非攻略/非目标羁绊卡原则上不买", pg)
 
             # trait_quest 按需挂载记忆时：compact 下保留 lookup memory，裁掉整段通用经验以省显存
             mem_sys = raw_sys.replace("## 规则卡", "## 通用经验\n一大段通用经验内容\n\n## 规则卡")

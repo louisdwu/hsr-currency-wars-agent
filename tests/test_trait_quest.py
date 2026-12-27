@@ -493,6 +493,36 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(act["zone"], "bench")
             self.assertIn(act["index"], (1, 2, 7, 8, 9))
 
+    def test_take_from_seen_box_and_low_hp_upgrade_roll(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v_box = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "### 备战席里还没开的道具(程序看过的选项)\n"
+                "- 备战席2号 简易武装箱:幸运星、生命之花、量产型装甲、轮滑鞋\n"
+                "节点 2-4,小队生命 24,金币 10,等级 7,经验 0/52,上场 7/7\n"
+                "- 前台:1号 那刻夏 1星(1费、前台) (0.410,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845);2号 道具(可开启) (0.293,0.845)\n"
+                "装备栏(右上角):1号 生命之花(简易装备) (0.961,0.230)\n"
+            )
+            _, args = sm.decide(v_box)
+            act = args["actions"][0]
+            self.assertEqual(act["type"], "take")
+            self.assertEqual((act["index"], act["text"]), (2, "轮滑鞋"))
+
+            # 人数已满 6/6 且 2 位面低血量有金币时，继续刷新追升星
+            v_roll = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-7,小队生命 3,金币 22,等级 8,经验 0/68,上场 6/8\n"
+                "- 前台:1号 那刻夏 1星(1费、前台) (0.410,0.451);2号 星期日 1星(2费、前后台) (0.470,0.451);3号 镜流 1星(3费、前后台) (0.530,0.451);4号 知更鸟 1星(2费、前台) (0.590,0.451)\n"
+                "- 后台:1号 白露 1星(2费、后台) (0.322,0.638);2号 刻律德菈 1星(1费、后台) (0.382,0.638);3号 寒鸦 1星(4费、后台) (0.442,0.638)\n"
+                "商店(刷新 2 金币):1号 桂乃芬 1金币\n"
+            )
+            _, args_roll = sm.decide(v_roll)
+            self.assertEqual(args_roll["actions"][0]["type"], "refresh")
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

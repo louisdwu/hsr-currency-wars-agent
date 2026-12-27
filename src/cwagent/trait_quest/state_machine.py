@@ -818,7 +818,64 @@ class TraitQuestStateMachine:
             return 30 if hp <= 60 else min(self.cfg.interest_gold_cap, 40)
         return self.cfg.interest_gold_cap
 
-    def _plan_open_box(self, view: GameView) -> dict[str, Any] | None:
+    def _plan_open_box(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+        # 1) 程序已看过的道具箱（如「- 备战席2号 简易武装箱:幸运星、生命之花、量产型装甲、轮滑鞋」），按攻略直接 take 最优件
+        spec = get_trait_spec(target.trait)
+        pb = get_trait_playbook(target.trait)
+        eq_norms = {_norm_eq(e.name) for e in view.equipment if e.name}
+        sec_m = re.search(r"###\s*备战席里还没开的道具[^\n]*\n(.*?)(?:\n###|\n##|$)", view.raw_text or "", re.S)
+        if sec_m:
+            for line in sec_m.group(1).splitlines():
+                m = re.match(r"^\s*-\s*备战席\s*(\d+)\s*号\s*([^:：\n]+)[:：]\s*(.+?)\s*$", line)
+                if not m:
+                    continue
+                b_idx = int(m.group(1))
+                box_name = m.group(2).strip()
+                opts = [x.strip() for x in re.split(r"[、,，/]", m.group(3)) if x.strip()]
+                if not opts:
+                    continue
+                best_opt = ""
+                best_score = -1
+                for opt in opts:
+                    on = _norm_eq(opt)
+                    sc = 10
+                    if spec and spec.emblem and _is_target_emblem(opt, target.trait):
+                        sc = 500
+                    elif spec and spec.emblem_recipes and any(
+                        (on == _norm_eq(a) and _norm_eq(b) in eq_norms) or (on == _norm_eq(b) and _norm_eq(a) in eq_norms)
+                        for a, b in spec.emblem_recipes
+                    ):
+                        sc = 400
+                    elif "财富宝钻" in opt:
+                        sc = 350
+                    elif any(d in opt for d in DIAMOND_NAMES) and on in _emblem_components_for(target.trait):
+                        sc = 300
+                    elif (
+                        match_idx := next(
+                            (
+                                r_i for r_i, (_, a, b) in enumerate(pb.equip_recipes)
+                                if (on == _norm_eq(a) and _norm_eq(b) in eq_norms)
+                                or (on == _norm_eq(b) and _norm_eq(a) in eq_norms)
+                            ),
+                            None,
+                        )
+                    ) is not None:
+                        sc = 220 + max(0, len(pb.equip_recipes) - match_idx) * 10
+                    elif on in pb.core_components(limit=3):
+                        sc = 160
+                    elif "星徽" in opt:
+                        sc = 120
+                    if sc > best_score:
+                        best_score, best_opt = sc, opt
+                if best_opt:
+                    return {
+                        "type": "take",
+                        "zone": "bench",
+                        "index": b_idx,
+                        "text": best_opt,
+                        "reason": f"从备战席{b_idx}号 {box_name} 领取 {best_opt}（评分 {best_score}）",
+                    }
+        # 2) 尚未查看内容的道具箱，先 open 看看
         for u in view.bench:
             if not u.empty and u.is_item and u.name and OPENABLE_BOX_RE.search(u.name):
                 return {"type": "open", "zone": "bench", "index": u.index, "reason": f"开启备战席道具：{u.name}"}
@@ -907,41 +964,55 @@ class TraitQuestStateMachine:
             and not _is_emblem_name(e.name)
             and not any(k in (e.category or "") for k in ("简易", "基础"))
         ]
-        if not combat_items:
-            return None
-        # 优先分配攻略里明确指定了穿戴者的成品装（即使只有 1 件也立即穿戴）
-        for eq in combat_items:
-            pref_hosts = pb.target_hosts_for(eq.name)
-            if pref_hosts:
-                for pname in pref_hosts:
-                    pn = norm_name(pname)
-                    host = next((u for u in board if u.name and norm_name(u.name) == pn), None)
-                    if host is not None:
-                        return {
-                            "type": "equip",
-                            "item": eq.index,
-                            "zone": host.zone,
-                            "index": host.index,
-                            "reason": f"按 {target.trait} 攻略将 {eq.name} 穿给 {host.name}",
-                        }
-        if len(combat_items) >= 2 or view.plane >= 2 or any(pb.carry_rank(u.name) > 0 for u in board if u.name):
-            eq = next((e for e in combat_items if _norm_eq(e.name) not in avoid), None)
-            if eq is not None:
-                carry_board = [u for u in board if u.name and pb.carry_rank(u.name) > 0]
-                if carry_board:
-                    carry_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
-                    host = carry_board[0]
-                else:
-                    target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
-                    pool = target_board or board
-                    pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
-                    host = pool[0]
+        if combat_items:
+            # 优先分配攻略里明确指定了穿戴者的成品装（即使只有 1 件也立即穿戴）
+            for eq in combat_items:
+                pref_hosts = pb.target_hosts_for(eq.name)
+                if pref_hosts:
+                    for pname in pref_hosts:
+                        pn = norm_name(pname)
+                        host = next((u for u in board if u.name and norm_name(u.name) == pn), None)
+                        if host is not None:
+                            return {
+                                "type": "equip",
+                                "item": eq.index,
+                                "zone": host.zone,
+                                "index": host.index,
+                                "reason": f"按 {target.trait} 攻略将 {eq.name} 穿给 {host.name}",
+                            }
+            if len(combat_items) >= 2 or view.plane >= 2 or any(pb.carry_rank(u.name) > 0 for u in board if u.name):
+                eq = next((e for e in combat_items if _norm_eq(e.name) not in avoid), None)
+                if eq is not None:
+                    carry_board = [u for u in board if u.name and pb.carry_rank(u.name) > 0]
+                    if carry_board:
+                        carry_board.sort(key=lambda u: (pb.carry_rank(u.name), u.stars, u.cost or 1), reverse=True)
+                        host = carry_board[0]
+                    else:
+                        target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
+                        pool = target_board or board
+                        pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+                        host = pool[0]
+                    return {
+                        "type": "equip",
+                        "item": eq.index,
+                        "zone": host.zone,
+                        "index": host.index,
+                        "reason": f"给主力 {host.name} 穿戴装备 {eq.name} 提升通关战力",
+                    }
+        # 3) 二位面起若装备栏有多余非目标星徽（如能量星徽），给非主 C 角色穿上补属性与副羁绊
+        if view.plane >= 2:
+            spare_emblems = [e for e in view.equipment if _is_emblem_name(e.name) and not _is_target_emblem(e.name, target.trait)]
+            if spare_emblems:
+                non_carry = [u for u in board if u.name and pb.carry_rank(u.name) == 0]
+                pool = non_carry or board
+                pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+                host = pool[0]
                 return {
                     "type": "equip",
-                    "item": eq.index,
+                    "item": spare_emblems[0].index,
                     "zone": host.zone,
                     "index": host.index,
-                    "reason": f"给主力 {host.name} 穿戴装备 {eq.name} 提升通关战力",
+                    "reason": f"给 {host.name} 穿戴闲置 {spare_emblems[0].name} 补充战力与副羁绊",
                 }
         return None
 
@@ -1250,8 +1321,8 @@ class TraitQuestStateMachine:
         if clr is not None:
             return {"actions": [clr]}
 
-        # 1) 开启备战席道具箱（如简易武装箱、星徽秘典）
-        box = self._plan_open_box(view)
+        # 1) 开启/领取备战席道具箱（如简易武装箱、星徽秘典）
+        box = self._plan_open_box(view, target)
         if box is not None:
             return {"actions": [box]}
 
@@ -1296,19 +1367,26 @@ class TraitQuestStateMachine:
                     times = max(1, min(max_afford, 3))
                 return {"actions": [{"type": "buy_exp", "times": times, "reason": f"升经验×{times}至目标等级 {want_lv}（当前 {lv}，{target.trait} {cur_trait_cnt}/{target.count}）"}]}
 
-        # 7) 刷新搜牌找缺失的目标成员
+        # 7) 刷新搜牌找缺失的目标成员（若人数已达标但二位面起低血量/经济富余，也刷新追升星稳通关）
         spec = get_trait_spec(target.trait)
         total_possible = len(spec.members) if spec else target.count
         owned_distinct = len(self._distinct_members_owned(view, target.trait))
         missing_needed = max(0, target.count - self._emblem_bonus_on_board(view, target.trait) - owned_distinct)
+        rc = view.refresh_cost or 2
         if missing_needed > 0 and owned_distinct < total_possible:
             if view.free_refreshes > 0:
                 return {"actions": [{"type": "refresh", "reason": f"免费刷新寻找缺失的 {target.trait} 成员（已拥有 {owned_distinct}/{target.count}）"}]}
-            rc = view.refresh_cost or 2
             if lv >= roll_lv and gold >= reserve + rc:
                 return {"actions": [{"type": "refresh", "reason": f"等级 {lv} 主动刷新寻找 {target.trait} 缺失成员（{cur_trait_cnt}/{target.count}）"}]}
             if (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
                 return {"actions": [{"type": "refresh", "reason": f"低血量搜牌补强 {target.trait}"}]}
+        elif view.plane >= 2 and cur_trait_cnt >= target.count:
+            if view.free_refreshes > 0:
+                return {"actions": [{"type": "refresh", "reason": f"免费刷新追升星补强 {target.trait}"}]}
+            if (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
+                return {"actions": [{"type": "refresh", "reason": f"低血量搜牌追升星稳通关（{target.trait} {cur_trait_cnt}/{target.count}）"}]}
+            if lv >= roll_lv and gold >= reserve + rc + 4:
+                return {"actions": [{"type": "refresh", "reason": f"富余经济刷新追升星补强 {target.trait}"}]}
 
         # 8) 顺手凑整吃利息
         sell_int = self._plan_sell_for_interest(view, target)

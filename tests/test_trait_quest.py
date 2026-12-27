@@ -851,6 +851,14 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertFalse(should_send_image("off", screen="prepare", text="认不出", results=[]))
             self.assertTrue(should_send_image("off", screen="prepare", text="正常", results=[], has_zoom=True))
 
+            import importlib.util
+
+            if importlib.util.find_spec("pydantic") is not None:
+                from cwagent.config import ModelEndpoint
+
+                ep = ModelEndpoint(name="t", format="openai")
+                self.assertIsInstance(ep.session_id, str)
+
 
 if __name__ == "__main__":
     unittest.main()

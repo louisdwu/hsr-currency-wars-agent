@@ -127,7 +127,7 @@ class ModelEndpoint(BaseModel):
     vision_mode: Literal["always", "auto", "off"] = "always"
     image_max_size: tuple[int, int] | None = None
     image_quality: int | None = None
-    session_id: str = Field(default=lambda: str(uuid4()), exclude=True)
+    session_id: str = Field(default_factory=lambda: str(uuid4()), exclude=True)
 
     @classmethod
     def of(cls, provider: ProviderConfig, profile: ModelProfile) -> "ModelEndpoint":

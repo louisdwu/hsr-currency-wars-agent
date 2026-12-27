@@ -431,6 +431,45 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(act["type"], "buy_exp")
             self.assertGreaterEqual(act["times"], 3)
 
+    def test_spotlight_choice_picks_card_drags_carry_and_no_status_label_click(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:spotlight_choice\n"
+                "## 最近确认的局面数字(非本界面实时读数)\n"
+                "节点 1-9,小队生命 最后确认 35,金币 最后确认 42,等级 6,经验 16/40,上场 6/6\n"
+                "阵容:前台 星期日、那刻夏、镜流、知更鸟;后台 白露、刻律德菈\n"
+                "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+                "## 截图标号\n"
+                "1=返回备战界面;2=选择一个角色获得主角光环;3=1刷新还剩8次;4=终结精英;5=弒君王储;6=确认\n"
+            )
+            _, args = sm.decide(v)
+            acts = args["actions"]
+            # 不能点标号 3（「1刷新还剩8次」状态文字），应选卡 + 拖主 C 那刻夏(front 2) 到主角空位 + wait + 点确认
+            self.assertEqual([a["type"] for a in acts], ["click", "drag", "wait", "click"])
+            self.assertNotEqual(acts[0].get("mark"), 3)
+            self.assertAlmostEqual(acts[1]["x"], 0.474, places=3)
+            self.assertAlmostEqual(acts[1]["x2"], 0.500, places=3)
+            self.assertAlmostEqual(acts[1]["y2"], 0.407, places=3)
+
+    def test_deploy_filler_skips_same_name_unit_already_on_board(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-9,小队生命 35,金币 55,等级 6,经验 4/40,上场 5/6\n"
+                "- 前台:1号 星期日 1星(2费、前后台) (0.410,0.451);2号 那刻夏 1星(1费、前台) (0.470,0.451);3号 镜流 1星(3费、前后台) (0.530,0.451);4号(空) (0.590,0.451)\n"
+                "- 后台:1号 白露 1星(后台) (0.352,0.638);2号 刻律德菈 1星(1费、后台) (0.411,0.638);3号(空) (0.470,0.638)\n"
+                "- 备战席:1号 知更鸟 1星(2费、前台) (0.229,0.845);2号 星期日 1星(2费、前后台) (0.293,0.845);3号 白露 1星(2费、后台) (0.358,0.845)\n"
+            )
+            _, args = sm.decide(v)
+            act = args["actions"][0]
+            self.assertEqual(act["type"], "move")
+            # 跳过备战席上已上场的星期日/白露，选知更鸟
+            self.assertEqual(act["index"], 1)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

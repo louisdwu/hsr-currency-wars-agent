@@ -28,6 +28,20 @@ BLACK_MARKET_CLOSE = (0.946, 0.056)
 SPOTLIGHT_INFO_CLOSE = (0.946, 0.056)
 ABANDON_CONFIRM_POINT = (0.51, 0.687)
 
+# 主角光环选择界面实测坐标（与 jade_farm.state_machine / orchestrator.screens 一致）
+SPOTLIGHT_CARD_LEFT = (0.21, 0.45)
+SPOTLIGHT_CARD_RIGHT = (0.78, 0.45)
+SPOTLIGHT_REFRESH_LEFT = (0.245, 0.714)
+SPOTLIGHT_REFRESH_RIGHT = (0.806, 0.716)
+SPOTLIGHT_CENTER_DROP = (0.500, 0.407)
+SPOTLIGHT_CONFIRM = (0.504, 0.882)
+SPOTLIGHT_FRONT_COORDS = (
+    (0.417, 0.574), (0.474, 0.574), (0.528, 0.574), (0.583, 0.574),
+)
+SPOTLIGHT_BACK_COORDS = (
+    (0.370, 0.700), (0.422, 0.700), (0.474, 0.700), (0.528, 0.700), (0.583, 0.700), (0.630, 0.700),
+)
+
 KNOWN_SCREENS = frozenset(
     (
         "home",
@@ -115,6 +129,7 @@ class QuestContext:
     restarts_used: int = 0
     pending_portal_pick: str = ""
     pending_portal_confirm: bool = False
+    spotlight_refreshes_done: int = 0
     last_screen: str = ""
     last_action_sig: str = ""
     screen_streak: int = 0
@@ -142,6 +157,7 @@ class QuestContext:
         self.restarts_used = restarts
         self.pending_portal_pick = ""
         self.pending_portal_confirm = False
+        self.spotlight_refreshes_done = 0
         self.last_screen = ""
         self.last_action_sig = ""
         self.screen_streak = 0
@@ -512,46 +528,97 @@ class TraitQuestStateMachine:
                 score += pts
         return score
 
+    def _spotlight_host_coord(self, view: GameView, target: QuestTarget) -> tuple[tuple[float, float], str]:
+        """解析主角光环界面中间缩略图的最佳载体坐标（优先模板主 C -> 目标成员 -> 首个已上场角色）。"""
+        pb = get_trait_playbook(target.trait)
+        spec = get_trait_spec(target.trait)
+        cands: list[tuple[tuple[int, int, int, int], tuple[float, float], str]] = []
+
+        def _score_host(name: str, stars: int = 1, cost: int = 1) -> tuple[int, int, int, int]:
+            mi = spec.member(name) if spec else None
+            c = mi.cost if mi else cost
+            return (
+                pb.carry_rank(name),
+                1 if is_member_of(name, target.trait) else 0,
+                stars,
+                c,
+            )
+
+        for u in view.front:
+            if not u.empty and u.name and 1 <= u.index <= len(SPOTLIGHT_FRONT_COORDS):
+                cands.append((_score_host(u.name, u.stars, u.cost or 1), SPOTLIGHT_FRONT_COORDS[u.index - 1], u.name))
+        for u in view.back:
+            if not u.empty and u.name and 1 <= u.index <= len(SPOTLIGHT_BACK_COORDS):
+                cands.append((_score_host(u.name, u.stars, u.cost or 1), SPOTLIGHT_BACK_COORDS[u.index - 1], u.name))
+
+        # 兜底解析「阵容:前台 星期日、那刻夏…;后台 白露、刻律德菈」
+        if not cands:
+            m_line = re.search(r"阵容\s*[:：]\s*([^\n]+)", view.raw_text)
+            if m_line:
+                body = m_line.group(1)
+                m_f = re.search(r"前台\s+([^;；\n]+)", body)
+                if m_f:
+                    for i, name in enumerate(x.strip() for x in re.split(r"[、,，]", m_f.group(1)) if x.strip()):
+                        if i < len(SPOTLIGHT_FRONT_COORDS) and name not in ("空", "(空)", "无"):
+                            cands.append((_score_host(name), SPOTLIGHT_FRONT_COORDS[i], name))
+                m_b = re.search(r"后台\s+([^;；\n]+)", body)
+                if m_b:
+                    for i, name in enumerate(x.strip() for x in re.split(r"[、,，]", m_b.group(1)) if x.strip()):
+                        if i < len(SPOTLIGHT_BACK_COORDS) and name not in ("空", "(空)", "无"):
+                            cands.append((_score_host(name), SPOTLIGHT_BACK_COORDS[i], name))
+
+        if cands:
+            cands.sort(key=lambda x: x[0], reverse=True)
+            return cands[0][1], cands[0][2]
+        return SPOTLIGHT_FRONT_COORDS[0], "前台1号"
+
     def _handle_spotlight_choice(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
-        confirm_mark = view.mark_of(r"^确认$|^确认选择$")
+        # 若光环与主角都已选好，直接点确认
+        if "尚未选择主角角色和光环" not in view.raw_text and not view.confirm_grey and view.raw_text:
+            return {"actions": [{"type": "click", "x": SPOTLIGHT_CONFIRM[0], "y": SPOTLIGHT_CONFIRM[1], "reason": "确认主角光环"}]}
+        host_xy, host_name = self._spotlight_host_coord(view, target)
         if not view.choices:
-            # 选主角阶段：优先点场上已部署的目标羁绊高费成员
-            best_mark = None
-            best_score = -1
-            for idx, lbl in sorted(view.marks.items()):
-                if is_member_of(lbl, target.trait):
-                    spec = get_trait_spec(target.trait)
-                    mi = spec.member(lbl) if spec else None
-                    sc = 100 + (mi.cost * 10 if mi else 0)
-                    if sc > best_score:
-                        best_score, best_mark = sc, idx
-            if best_mark is not None:
-                return {"actions": [{"type": "click", "mark": best_mark, "reason": f"选择 {target.trait} 成员作为主角光环载体"}]}
-            if confirm_mark is not None and not view.confirm_grey:
-                return {"actions": [{"type": "click", "mark": confirm_mark, "reason": "确认主角光环"}]}
-            return self._pause("主角光环界面未识别到可选卡片，已暂停")
+            return {
+                "actions": [
+                    {"type": "click", "x": SPOTLIGHT_CARD_LEFT[0], "y": SPOTLIGHT_CARD_LEFT[1], "reason": "默认选中左侧主角光环卡"},
+                    {"type": "drag", "x": host_xy[0], "y": host_xy[1], "x2": SPOTLIGHT_CENTER_DROP[0], "y2": SPOTLIGHT_CENTER_DROP[1], "reason": f"将 {host_name} 拖入主角空位"},
+                    {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
+                    {"type": "click", "x": SPOTLIGHT_CONFIRM[0], "y": SPOTLIGHT_CONFIRM[1], "reason": "确认主角光环"},
+                ]
+            }
         ranked = sorted(
-            ((self._score_spotlight(c, target), -i, c) for i, c in enumerate(view.choices)),
+            ((self._score_spotlight(c, target), -i, i, c) for i, c in enumerate(view.choices)),
             key=lambda x: (x[0], x[1]),
             reverse=True,
         )
-        score, _, best = ranked[0]
-        # 若结果很差且有免费刷新（或刷新费<=1 且金币充裕），刷一次
-        can_cheap_rf = (view.spotlight_refresh_left or 0) > 0 and (
-            (view.spotlight_refresh_cost or 0) == 0 or ((view.spotlight_refresh_cost or 99) <= 1 and (view.gold or 0) >= 25)
+        score, _, best_idx, best = ranked[0]
+        # 仅在有免费刷新且本界面刷新次数 < 2 时点真实左刷新按钮（严禁点顶部「1刷新还剩X次」状态文字）
+        if (
+            score < 35
+            and self.ctx.spotlight_refreshes_done < 2
+            and (view.spotlight_refresh_left or 0) > 0
+            and (view.spotlight_refresh_cost or 0) == 0
+        ):
+            self.ctx.spotlight_refreshes_done += 1
+            return {
+                "actions": [
+                    {"type": "click", "x": SPOTLIGHT_REFRESH_LEFT[0], "y": SPOTLIGHT_REFRESH_LEFT[1], "reason": f"光环选项偏弱({score})，使用免费刷新({self.ctx.spotlight_refreshes_done}/2)"},
+                ]
+            }
+        card_xy = SPOTLIGHT_CARD_LEFT if best_idx == 0 else SPOTLIGHT_CARD_RIGHT
+        pick_act: dict[str, Any] = (
+            {"type": "click", "mark": best.mark, "reason": f"选择主角光环：{best.title} (评分 {score})"}
+            if best.mark is not None
+            else {"type": "click", "x": card_xy[0], "y": card_xy[1], "reason": f"选择主角光环：{best.title} (评分 {score})"}
         )
-        if score < 35 and can_cheap_rf:
-            rf_mark = view.mark_of(r"刷新还剩|刷新")
-            if rf_mark is not None:
-                return {"actions": [{"type": "click", "mark": rf_mark, "reason": f"光环选项偏弱({score})，使用低价/免费刷新"}]}
-        actions: list[dict[str, Any]] = []
-        if best.mark is not None:
-            actions.append({"type": "click", "mark": best.mark, "reason": f"选择主角光环：{best.title} (评分 {score})"})
-        else:
-            actions.append({"type": "click_text", "text": best.title, "reason": f"选择主角光环：{best.title} (评分 {score})"})
-        if confirm_mark is not None:
-            actions.append({"type": "click_text", "text": "确认", "reason": "确认主角光环"})
-        return {"actions": actions}
+        return {
+            "actions": [
+                pick_act,
+                {"type": "drag", "x": host_xy[0], "y": host_xy[1], "x2": SPOTLIGHT_CENTER_DROP[0], "y2": SPOTLIGHT_CENTER_DROP[1], "reason": f"将 {host_name} 拖入主角空位"},
+                {"type": "wait", "seconds": 0.35, "reason": "等待确认按钮激活"},
+                {"type": "click", "x": SPOTLIGHT_CONFIRM[0], "y": SPOTLIGHT_CONFIRM[1], "reason": "确认主角光环"},
+            ]
+        }
 
     # ── 补给与遭遇 ──────────────────────────────────────────────────────────
 
@@ -1089,7 +1156,10 @@ class TraitQuestStateMachine:
 
         # 2) 人口还有空位：上阵最强非固定备战席角色稳战力（严格遵守前后排合法性）
         if pop_cur < pop_cap and (empty_front or empty_back):
-            fillers = [u for u in bench if u.name and not u.fixed and not u.is_item]
+            fillers = [
+                u for u in bench
+                if u.name and not u.fixed and not u.is_item and norm_name(u.name) not in board_norms
+            ]
             fillers.sort(
                 key=lambda u: (
                     1 if is_member_of(u.name, target.trait) else 0,
@@ -1308,6 +1378,8 @@ class TraitQuestStateMachine:
         if view.screen != "environment_choice":
             self.ctx.pending_portal_pick = ""
             self.ctx.pending_portal_confirm = False
+        if view.screen != "spotlight_choice":
+            self.ctx.spotlight_refreshes_done = 0
 
         target = self._update_target(view)
 

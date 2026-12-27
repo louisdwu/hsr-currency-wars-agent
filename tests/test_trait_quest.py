@@ -631,6 +631,17 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(act["type"], "click")
             self.assertEqual(act["mark"], 8)
 
+            # 领取茶歇奖励页点击「开启」
+            v_claim = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:tea_break\n"
+                "## 截图标号\n"
+                "1=W2-6;2=返回备战界面;3=领取茶歇奖励;4=开启\n"
+            )
+            _, args_claim = sm.decide(v_claim)
+            self.assertEqual(args_claim["actions"][0]["type"], "click")
+            self.assertEqual(args_claim["actions"][0]["mark"], 4)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

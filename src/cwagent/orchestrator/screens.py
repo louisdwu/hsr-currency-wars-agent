@@ -223,8 +223,8 @@ def classify(boxes: list[TextBox]) -> str:
         return "strategy_choice"
     if find(boxes, "^遭遇节点$") or (has(boxes, "遭遇其") and has(boxes, "奖励预览")):
         return "encounter_choice"
-    # 幕后茶歇(奇遇伙伴替换奖励节点):选项页和选项里的二级页都有「返回备战界面」
-    if find(boxes, "^返回备战界面$") and find(boxes, "^(幕后茶歇|享用茶歇|醒香猫语)$|^聊一聊$|^摇一摇$"):
+    # 幕后茶歇(奇遇伙伴替换奖励节点):选项页、二级页和领奖页都有「返回备战界面」
+    if find(boxes, "^返回备战界面$") and find(boxes, "^(幕后茶歇|享用茶歇|醒香猫语|领取茶歇奖励)$|^聊一聊$|^摇一摇$"):
         return "tea_break"
     # 投资环境要在备战之前判断:「轮岗」的说明是「备战阶段开始时,使一个随机费用的刷新概率翻倍」,按子串会被认成备战
     # (2026-11-16 实机,模型先得指出「这其实是投资环境选择」)

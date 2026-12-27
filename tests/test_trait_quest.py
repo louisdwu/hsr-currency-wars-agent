@@ -855,6 +855,7 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("不要盲目锁死攻略", pg)
             self.assertIn("红点/红框即表示站位摆错", pg)
             self.assertIn("刻律德菈", pg)
+            self.assertIn("备战席上用不到的无关角色趁早卖掉换金币吃利息", pg)
 
             # trait_quest 按需挂载记忆时：compact 下保留 lookup memory，裁掉整段通用经验以省显存
             mem_sys = raw_sys.replace("## 规则卡", "## 通用经验\n一大段通用经验内容\n\n## 规则卡")

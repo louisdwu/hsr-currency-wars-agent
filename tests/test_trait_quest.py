@@ -1,0 +1,258 @@
+"""Tests for cwagent.trait_quest（羁绊链路任务专精模式）。"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("CWAGENT_DISABLE_TRAIT_QUEST_LOG", "1")
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from cwagent.jade_farm.parser import parse_messages  # noqa: E402
+from cwagent.trait_quest import (  # noqa: E402
+    DEFAULT_TARGETS,
+    QuestProgressStore,
+    QuestTarget,
+    TraitQuestConfig,
+    TraitQuestStateMachine,
+    engine,
+    get_trait_spec,
+    is_member_of,
+    is_trait_quest_model,
+)
+from cwagent.trait_quest.progress import rank_satisfies  # noqa: E402
+
+
+def _msg(content: str, tool: str | None = None):
+    msgs = [{"role": "user", "content": content}]
+    if tool is not None:
+        msgs.append({"role": "tool", "content": tool})
+    return parse_messages(msgs)
+
+
+class TraitQuestCatalogAndProgressTests(unittest.TestCase):
+    def test_model_aliases(self) -> None:
+        for name in ("cw-trait-quest", "builtin:trait_quest", "trait_quest", "trait-quest"):
+            self.assertTrue(is_trait_quest_model(name))
+        self.assertFalse(is_trait_quest_model("cw-jade-farm"))
+        self.assertFalse(is_trait_quest_model(None))
+
+    def test_all_default_targets_valid_and_reachable(self) -> None:
+        enabled = [t for t in DEFAULT_TARGETS if t.enabled]
+        self.assertEqual(len(enabled), 9)
+        for t in enabled:
+            spec = get_trait_spec(t.trait)
+            self.assertIsNotNone(spec, t.trait)
+            assert spec is not None
+            self.assertGreaterEqual(len(spec.members), t.count, f"{t.trait} members < {t.count}")
+
+    def test_harmony_bird_vs_water_bird(self) -> None:
+        self.assertTrue(is_member_of("知更鸟", "少女乐队"))
+        self.assertFalse(is_member_of("知更鸟•晴歌", "少女乐队"))
+        self.assertTrue(is_member_of("灵砂", "治疗"))
+        self.assertTrue(is_member_of("灵砂", "群攻"))
+        self.assertTrue(is_member_of("灵砂", "仙舟舰队"))
+
+    def test_rank_satisfies(self) -> None:
+        self.assertTrue(rank_satisfies("A6-1", "A6"))
+        self.assertTrue(rank_satisfies("A8-20", "A6"))
+        self.assertTrue(rank_satisfies("最高职级", "A6"))
+        self.assertFalse(rank_satisfies("A5-3", "A6"))
+        self.assertTrue(rank_satisfies("A3-1", ""))
+
+    def test_progress_marks_done_only_on_clear_with_count_and_rank(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            cfg = TraitQuestConfig(
+                targets=(QuestTarget("治疗", 6), QuestTarget("少女乐队", 4)),
+                state_path=str(state_path),
+            )
+            store = QuestProgressStore(path=state_path, cfg=cfg)
+            self.assertFalse(store.all_done(cfg))
+
+            # 失败即使凑齐也不算完成
+            newly = store.record_run_result(
+                cfg=cfg,
+                outcome="失败",
+                final_traits={"治疗": 6, "少女乐队": 4},
+                difficulty="A6-1",
+                run_id="r1",
+            )
+            self.assertEqual(newly, [])
+            self.assertFalse(store.all_done(cfg))
+
+            # 职级不足 A6 也不算完成
+            newly = store.record_run_result(
+                cfg=cfg,
+                outcome="通关",
+                final_traits={"治疗": 6},
+                difficulty="A5-1",
+                run_id="r2",
+            )
+            self.assertEqual(newly, [])
+
+            # 通关 + 达标人数 + 达标职级 -> 标记完成（同时完成的多个任务一起记）
+            newly = store.record_run_result(
+                cfg=cfg,
+                outcome="通关",
+                final_traits={"治疗": 6, "少女乐队": 4},
+                difficulty="A6-1",
+                run_id="r3",
+            )
+            self.assertEqual(set(newly), {"治疗:6", "少女乐队:4"})
+            self.assertTrue(store.all_done(cfg))
+
+            # 持久化重载仍保持已完成
+            reloaded = QuestProgressStore(path=state_path, cfg=cfg)
+            self.assertTrue(reloaded.all_done(cfg))
+
+
+class TraitQuestStateMachineTests(unittest.TestCase):
+    def _make_sm(self, tmp: str, targets: tuple[QuestTarget, ...] | None = None, lock_target: str = "") -> TraitQuestStateMachine:
+        cfg = TraitQuestConfig(
+            targets=targets or (
+                QuestTarget("仙舟舰队", 6),
+                QuestTarget("少女乐队", 4),
+                QuestTarget("治疗", 6),
+            ),
+            lock_target=lock_target,
+            state_path=str(Path(tmp) / "state.json"),
+        )
+        prog = QuestProgressStore(path=Path(tmp) / "state.json", cfg=cfg)
+        return TraitQuestStateMachine(cfg=cfg, progress=prog)
+
+    def test_environment_choice_picks_unfinished_trait_portal_and_locks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp)
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:environment_choice\n"
+                "节点 1-1\n"
+                "## 条目说明\n"
+                "- [投资环境] 蓝海:进入随机环境\n"
+                "- [投资环境] 仙舟舰队邀请:获得一个【仙舟舰队星徽】。\n"
+                "- [投资环境] 增发货币:获得晶矿\n"
+                "## 截图标号\n"
+                "1=蓝海;2=仙舟舰队邀请;3=增发货币;4=确认\n"
+            )
+            tool, args = sm.decide(v)
+            self.assertEqual(tool, "act")
+            self.assertEqual(args["actions"][0]["mark"], 2)
+            self.assertEqual(sm.ctx.target_trait, "仙舟舰队")
+
+    def test_strategy_choice_prefers_emblem_and_no_mark_on_second_action(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp)
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:strategy_choice\n"
+                "节点 1-3\n"
+                "## 条目说明\n"
+                "- [投资策略] 利息增幅:获得一点利息\n"
+                "- [投资策略] 治疗星徽套组:获得1个【治疗星徽】，和1个【灵砂】，以及1个【生命之环】。\n"
+                "## 截图标号\n"
+                "1=利息增幅;2=治疗星徽套组;3=确认\n"
+            )
+            _, args = sm.decide(v)
+            acts = args["actions"]
+            self.assertEqual(acts[0]["mark"], 2)
+            self.assertEqual(sm.ctx.target_trait, "治疗")
+            # 确保第二项动作不带 mark（符合 ActInput 校验规则）
+            for a in acts[1:]:
+                self.assertNotIn("mark", a)
+
+    def test_prepare_buys_missing_member_and_protects_target_units(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, lock_target="少女乐队")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 1-4,小队生命 90,金币 12,等级 4,经验 0/8,上场 2/4\n"
+                "- 前台:1号 火花 1星(1费、前后台) (0.410,0.451);2号(空) (0.470,0.451)\n"
+                "- 后台:1号(空) (0.322,0.638)\n"
+                "- 备战席:1号(空) (0.229,0.845);2号(空) (0.293,0.845)\n"
+                "商店(刷新 2 金币):1号 知更鸟 2金币;2号 桂乃芬 1金币;3号 波提欧 1金币\n"
+            )
+            _, args = sm.decide(v)
+            self.assertEqual(args["actions"][0]["type"], "buy")
+            self.assertEqual(args["actions"][0]["slot"], 1)
+
+    def test_prepare_composes_target_emblem(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-2,小队生命 80,金币 30,等级 6,经验 0/24,上场 5/6\n"
+                "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451)\n"
+                "- 后台:1号 刻律德菈 1星(1费、后台) (0.322,0.638)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 蓝钻(特殊) (0.810,0.200);2号 折叠小刀(简易) (0.850,0.200)\n"
+            )
+            _, args = sm.decide(v)
+            self.assertEqual(args["actions"][0]["type"], "compose")
+            self.assertEqual(args["actions"][0]["item"], 1)
+            self.assertEqual(args["actions"][0]["onto"], 2)
+
+    def test_prepare_equips_target_emblem_on_non_member(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("群攻", 6),), lock_target="群攻")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-3,小队生命 80,金币 30,等级 6,经验 0/24,上场 2/6\n"
+                "- 前台:1号 灵砂 2星(1费、前后台) (0.410,0.451);2号 桂乃芬 2星(1费、前后台) (0.470,0.451)\n"
+                "- 后台:1号(空) (0.322,0.638)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 群攻星徽(星徽) (0.810,0.200)\n"
+            )
+            _, args = sm.decide(v)
+            self.assertEqual(args["actions"][0]["type"], "equip")
+            self.assertEqual(args["actions"][0]["item"], 1)
+            # 必须穿给非群攻成员桂乃芬，而不是已有群攻的灵砂
+            self.assertEqual(args["actions"][0]["zone"], "front")
+            self.assertEqual(args["actions"][0]["index"], 2)
+
+    def test_prepare_deploys_bench_target_member_over_filler(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("少女乐队", 4),), lock_target="少女乐队")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-1,小队生命 80,金币 20,等级 4,经验 0/8,上场 4/4\n"
+                "- 前台:1号 火花 1星(1费、前后台) (0.410,0.451);2号 知更鸟 1星(2费、前台) (0.470,0.451)\n"
+                "- 后台:1号 乱破 1星(3费、后台) (0.322,0.638);2号 桂乃芬 1星(1费、前后台) (0.382,0.638)\n"
+                "- 备战席:1号 希露瓦 1星(4费、前台) (0.229,0.845)\n"
+            )
+            _, args = sm.decide(v)
+            act = args["actions"][0]
+            self.assertEqual(act["type"], "move")
+            self.assertEqual((act["zone"], act["index"], act["to_zone"], act["to_index"]), ("bench", 1, "back", 2))
+
+    def test_engine_record_result_and_all_done(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = TraitQuestConfig(
+                targets=(QuestTarget("少女乐队", 4),),
+                state_path=str(Path(tmp) / "state.json"),
+                stop_when_all_done=True,
+            )
+            engine.reset_machine(cfg=cfg, progress=QuestProgressStore(path=Path(tmp) / "state.json", cfg=cfg))
+            self.assertFalse(engine.all_quests_done())
+            res = engine.record_run_result(
+                outcome="通关",
+                summary={"lineup": {"traits": [{"name": "少女乐队", "count": 4, "tier": 4}]}},
+                difficulty="A6-1",
+                run_id="run_test",
+            )
+            self.assertEqual(res["newly_done"], ["少女乐队:4"])
+            self.assertTrue(engine.all_quests_done())
+
+
+if __name__ == "__main__":
+    unittest.main()

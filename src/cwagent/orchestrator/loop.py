@@ -1337,6 +1337,20 @@ class Runner:
 
         return getattr(profile, "format", None) == "jade_farm" or is_jade_farm_model(getattr(profile, "model", None))
 
+    def _is_trait_quest(self) -> bool:
+        endpoint = getattr(self.brain, "endpoint", None)
+        if endpoint is None:
+            return False
+        try:
+            profile = endpoint(role_of("prepare"))
+        except Exception:  # noqa: BLE001
+            return False
+        if profile is None:
+            return False
+        from ..trait_quest.adapter import is_trait_quest_model
+
+        return getattr(profile, "format", None) == "trait_quest" or is_trait_quest_model(getattr(profile, "model", None))
+
     def _is_projector_farm(self) -> bool:
         endpoint = getattr(self.brain, "endpoint", None)
         if endpoint is None:
@@ -1413,6 +1427,10 @@ class Runner:
         return fast_start_skip_scout()
 
     def _jade_farm_wants_abandon(self) -> bool:
+        if self._is_trait_quest():
+            from ..trait_quest.engine import wants_abandon as tq_wants_abandon
+
+            return tq_wants_abandon()
         if not self._is_jade_farm():
             return False
         from ..jade_farm.engine import wants_abandon
@@ -2128,7 +2146,17 @@ class Runner:
                     return [Action(type="click", x=0.5, y=0.832, reason=f"{record['note']}的{button}按钮漏读,按实测位置点击")]
                 return [Action(type="pause", reason="无法确认结算后续页面,保留当前页面")]
             case "quit_dialog":
-                # jade_farm 主动重开时直接点「放弃并结算」；其余情况按误按 Esc 关掉
+                # jade_farm / trait_quest 主动重开时直接点「放弃并结算」；其余情况按误按 Esc 关掉
+                if self._is_trait_quest():
+                    from ..trait_quest.engine import mark_abandoned as tq_mark_abandoned, wants_abandon as tq_wants_abandon
+
+                    if tq_wants_abandon():
+                        btn = find(boxes, ABANDON)
+                        record["note"] = "trait_quest 主动重开:点击放弃并结算"
+                        tq_mark_abandoned()
+                        if btn is not None:
+                            return [Action(type="click", x=float(btn.x), y=float(btn.y), reason=record["note"])]
+                        return [Action(type="click_text", text="放弃并结算", reason=record["note"])]
                 from ..jade_farm.engine import mark_abandoned, wants_abandon
                 if wants_abandon():
                     btn = find(boxes, ABANDON)

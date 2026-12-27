@@ -29,7 +29,7 @@
 > 项目处于开发阶段:已能在 Windows 上全自动打完整局,识别和决策仍在持续改进,胜率不做保证。
 
 > [!IMPORTANT]
-> **当前分支说明(`custom/rulebot`)**:本分支基于上游 [64673a/hsr-currency-wars-agent](https://github.com/64673a/hsr-currency-wars-agent) 维护,额外内嵌了三个进程内运行的纯规则模式(RuleBot、jade_farm、projector_farm),不调用外部模型、不消耗 token,也不需要额外端口或外部服务。详解见 [内置规则模式](#内置规则模式)。
+> **当前分支说明(`custom/rulebot`)**:本分支基于上游 [64673a/hsr-currency-wars-agent](https://github.com/64673a/hsr-currency-wars-agent) 维护,额外内嵌了四个进程内运行的纯规则模式(RuleBot、jade_farm、projector_farm、trait_quest),不调用外部模型、不消耗 token,也不需要额外端口或外部服务。详解见 [内置规则模式](#内置规则模式)。
 >
 > - **与上游分离**:上游核心改动控制在极少数接入点(`config.py`、`llm/client.py`、`loop.py`、`entry.py`、`live.py`、`battle_watch.py`、`server/app.py`),通用修复会单独切分支向 `upstream/main` 提交 PR,排除 RuleBot 与个人脚本。
 > - **个人工具**:`scripts/start-cw-rulebot.bat`、`scripts/close_starrail.ps1`、`scripts/analyze_runs.py` 仅供本分支自用;含本机环境的运维文档仅保存在本地 `local/`(已忽略,不入库)。
@@ -86,13 +86,14 @@ flowchart LR
 
 ## 内置规则模式
 
-本分支在原有「内置模型 / 外部 agent」之外,内置了三个纯规则引擎,都作为模型档案的一种类型直接在 `cwagent serve` 进程里运行。启用方式相同:在 `config.yaml` 的模型档案里把模型 ID(`model`)写成下表的别名(或在设置页添加模型档案时填入对应模型 ID),然后在「对局」页选这个档案开局。配置覆盖文件都放在 `data/` 下,不写也能按默认值运行。
+本分支在原有「内置模型 / 外部 agent」之外,内置了四个纯规则引擎,都作为模型档案的一种类型直接在 `cwagent serve` 进程里运行。启用方式相同:在 `config.yaml` 的模型档案里把模型 ID(`model`)写成下表的别名(或在设置页添加模型档案时填入对应模型 ID),然后在「对局」页选这个档案开局。配置覆盖文件都放在 `data/` 下,不写也能按默认值运行。
 
 | 模式 | 模型 ID(任选其一) | 适用场景 | 覆盖配置 |
 |---|---|---|---|
 | RuleBot | `cw-rule-bot` / `builtin:rulebot` / `rulebot` | 新账号打前面的低端局,常规对局全流程 | 无 |
 | 三星翡翠速刷(`jade_farm`) | `cw-jade-farm` / `builtin:jade_farm` / `jade_farm` / `jade-farm` | 从开局自动重开,一路刷到 3 星翡翠,并继续接电表倒转和 16 羁绊 | `data/jade_farm.yaml` |
 | 完美投影仪刷钱(`projector_farm`) | `cw-projector-farm` / `builtin:projector_farm` / `projector_farm` / `projector-farm` | 已拿到 3 星翡翠和星神★阿哈的对局,只做刷钱循环 | `data/projector_farm.yaml` |
+| 羁绊链路任务(`trait_quest`) | `cw-trait-quest` / `builtin:trait_quest` / `trait_quest` / `trait-quest` | 按指定或自动择优的未完成羁绊与档位反复开局,通关结算后自动重开直到全部完成 | `data/trait_quest.yaml` |
 
 ### RuleBot
 
@@ -127,6 +128,14 @@ flowchart LR
 - 黑市入口是「黑市主理人」羁绊右侧图标、没有文字标号时,默认使用换算坐标;点不到可在 `data/projector_farm.yaml` 写 `open_market_xy: [x, y]`(归一化坐标)覆盖。
 - 刷新花费上限可用 `max_refresh_spend_per_cycle` 控制(默认 0 不限制,达到上限只关黑市回备战、不暂停)。
 - 同一节点黑市与备战来回切换不计入防卡死;拖拽失败次数或同屏重复动作超过上限会暂停。日志写在 `data/projector_farm/`。
+
+### 羁绊链路任务(trait_quest)
+
+- 定位:按指定(或自动择优的未完成)羁绊与档位反复开局,凑齐目标羁绊并通关结算,再自动重开,直到全部启用的目标完成;支持 `A6-1` 或「最高职级」。
+- 默认启用的 9 个目标(均要求 `A6` 投资大师及以上职级):`4少女乐队`、`5小小巨人`、`6治疗`、`6群攻`、`6连击`、`6仙舟舰队`、`6星间旅人`、`7幻月游戏`、`7持续伤害`(另预留默认关闭的 `6欢愉`)。
+- 策略要点:开局按投资环境/投资策略/已有星徽动态锁定最契合的未完成目标;自动合成并穿戴目标星徽给非目标角色;严格保护目标羁绊成员;按人口与 4/5 费需求主动升级再刷新搜牌;幕后茶歇一律选右侧回血。
+- 进度保存在 `data/trait_quest_state.json`(可通过 `GET /api/trait-quest` 查询),仅在 `outcome == "通关"` 且满足目标人数与职级时记完成;全部启用目标完成后自动停止连打。日志写在 `data/trait_quest/`。
+- 详细配置与说明见 `src/cwagent/trait_quest/README.md`。
 
 ## 运行要求
 

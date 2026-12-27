@@ -277,6 +277,12 @@ def create_app(*, config_store: ConfigStore | None = None, knowledge_path: Path 
     def play_status() -> dict[str, Any]:
         return player.status()
 
+    @app.get("/api/trait-quest")
+    def trait_quest_status() -> dict[str, Any]:
+        from ..trait_quest import get_status
+
+        return get_status()
+
     @app.post("/api/play/start")
     def play_start(body: PlayIn) -> dict[str, Any]:
         try:

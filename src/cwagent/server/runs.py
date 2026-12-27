@@ -363,9 +363,32 @@ class PlayController:
                         result = run_session(runner, opts, record=record, log=self._log, on_result=announce)
                     finally:
                         self._runner = None
-                    outcome, final, runner = runner.outcome, runner.final, None
+                    outcome, final = runner.outcome, runner.final
+                    ep = runner.brain.endpoint("default") if hasattr(runner, "brain") and hasattr(runner.brain, "endpoint") else None
+                    from ..trait_quest.adapter import is_trait_quest_model
+                    is_tq = ep is not None and (
+                        getattr(ep, "format", None) == "trait_quest" or is_trait_quest_model(getattr(ep, "model", None))
+                    )
+                    run_summary = runner.summary() if (is_tq and result == "settlement") else None
+                    run_id_str = runner.trace.root.name if is_tq else ""
+                    runner = None
                     with self._lock:
                         self._state.update(result=result, outcome=outcome, final=dict(final) or None)
+                    if result == "settlement" and is_tq:
+                        from ..trait_quest import engine as tq_engine
+                        tq_res = tq_engine.record_run_result(
+                            outcome=outcome,
+                            summary=run_summary,
+                            difficulty=cfg.agent.difficulty,
+                            run_id=run_id_str,
+                        )
+                        self._log(
+                            f"trait_quest 结算:{outcome or '?'} 新完成 {tq_res['newly_done'] or '无'} "
+                            f"({tq_res['done']}/{tq_res['total']})"
+                        )
+                        if tq_engine.all_quests_done():
+                            self._log("trait_quest 所有启用的目标任务已完成，自动停止连打")
+                            break
                     if result not in ("settlement",):   # 停止、超时、暂停、步数用完都不再开下一局
                         break
                 except Exception as e:  # noqa: BLE001 - 错误给网页看

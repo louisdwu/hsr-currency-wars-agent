@@ -1,0 +1,1184 @@
+"""羁绊链路任务零 token 决策状态机。
+
+目标：按指定（或自动择优的未完成）羁绊与档位反复开局，凑齐目标羁绊并通关结算。
+复用 cwagent.jade_farm.parser.GameView 与现有执行器动作格式。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..jade_farm.knowledge import is_social_spotlight, norm_name
+from ..jade_farm.parser import ChoiceCard, GameView, UnitSlot
+from .catalog import (
+    STRONG_FILLERS,
+    UNIVERSAL_AUGMENT_SCORES,
+    UNIVERSAL_PORTALS,
+    TraitSpec,
+    get_trait_spec,
+    is_member_of,
+)
+from .config import QuestTarget, TraitQuestConfig
+from .progress import QuestProgressStore
+
+BLACK_MARKET_CLOSE = (0.946, 0.056)
+SPOTLIGHT_INFO_CLOSE = (0.946, 0.056)
+ABANDON_CONFIRM_POINT = (0.51, 0.687)
+
+KNOWN_SCREENS = frozenset(
+    (
+        "home",
+        "mode_select",
+        "mode_resume",
+        "difficulty",
+        "environment_choice",
+        "strategy_choice",
+        "spotlight_choice",
+        "spotlight_info",
+        "spotlight_replace",
+        "supply",
+        "encounter_choice",
+        "tea_break",
+        "prepare",
+        "black_market",
+        "rail_shop",
+        "tap_continue",
+        "quit_dialog",
+        "abandon_confirm",
+    )
+)
+
+OPENABLE_BOX_RE = re.compile(r"(?:武装箱|秘典|聘用书|自选箱|装备箱|星徽箱|补给箱)")
+DIAMOND_NAMES = ("红钻", "蓝钻")
+NON_COMBAT_ITEMS = frozenset(("红钻", "蓝钻", "垃圾袋", "财富宝钻"))
+
+
+def _node_key(node: str) -> tuple[int, int]:
+    m = re.match(r"^\s*(\d+)\s*-\s*(\d+)", node or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _norm_eq(name: str) -> str:
+    return re.sub(r"[\s•·・\[\]【】()（）]", "", name or "")
+
+
+def _is_emblem_name(name: str) -> bool:
+    return "星徽" in (name or "")
+
+
+def _is_target_emblem(name: str, trait: str) -> bool:
+    spec = get_trait_spec(trait)
+    if not spec or not spec.emblem:
+        return False
+    return _norm_eq(spec.emblem) in _norm_eq(name)
+
+
+def _emblem_components_for(trait: str) -> set[str]:
+    spec = get_trait_spec(trait)
+    if not spec:
+        return set()
+    out: set[str] = set()
+    for a, b in spec.emblem_recipes:
+        out.add(_norm_eq(a))
+        out.add(_norm_eq(b))
+    return out
+
+
+def _estimate_shop_cost(cost: int | None) -> int:
+    return int(cost) if (cost is not None and cost > 0) else 3
+
+
+def _zone_matches(want_pos: str, zone: str) -> bool:
+    if want_pos == "前台":
+        return zone == "front"
+    if want_pos == "后台":
+        return zone == "back"
+    return zone in ("front", "back")
+
+
+@dataclass
+class QuestContext:
+    run_seq: int = 0
+    target_trait: str = ""
+    target_count: int = 0
+    target_locked: bool = False
+    last_node: str = ""
+    plane: int = 1
+    best_board_counts: dict[str, int] = field(default_factory=dict)
+    equipped_emblems: dict[str, set[str]] = field(default_factory=dict)  # trait -> {norm unit name}
+    want_restart: bool = False
+    restart_reason: str = ""
+    restarts_used: int = 0
+    pending_portal_pick: str = ""
+    pending_portal_confirm: bool = False
+    last_screen: str = ""
+    last_action_sig: str = ""
+    screen_streak: int = 0
+    unknown_streak: int = 0
+    last_reset_reason: str = ""
+    last_ready_counts: dict[str, int] = field(default_factory=dict)
+
+    def reset_run(self, *, keep_restarts: bool = True, reason: str = "") -> None:
+        self.run_seq += 1
+        restarts = self.restarts_used if keep_restarts else 0
+        self.target_trait = ""
+        self.target_count = 0
+        self.target_locked = False
+        self.last_node = ""
+        self.plane = 1
+        self.best_board_counts.clear()
+        self.equipped_emblems.clear()
+        self.want_restart = False
+        self.restart_reason = ""
+        self.restarts_used = restarts
+        self.pending_portal_pick = ""
+        self.pending_portal_confirm = False
+        self.last_screen = ""
+        self.last_action_sig = ""
+        self.screen_streak = 0
+        self.unknown_streak = 0
+        self.last_reset_reason = reason
+        self.last_ready_counts.clear()
+
+
+class TraitQuestStateMachine:
+    """面向多羁绊链路任务的零 token 状态机。"""
+
+    def __init__(self, cfg: TraitQuestConfig | None = None, progress: QuestProgressStore | None = None) -> None:
+        self.cfg = cfg or TraitQuestConfig()
+        self.progress = progress or QuestProgressStore(cfg=self.cfg)
+        self.ctx = QuestContext()
+
+    # ── 基础辅助 ────────────────────────────────────────────────────────────
+
+    def _pause(self, reason: str) -> dict[str, Any]:
+        return {"actions": [{"type": "pause", "reason": reason}]}
+
+    def _unfinished(self) -> list[QuestTarget]:
+        return self.progress.unfinished(self.cfg)
+
+    def _active_target(self) -> QuestTarget:
+        unfinished = self._unfinished()
+        pool = unfinished or self.cfg.active_targets()
+        if not pool:
+            return QuestTarget(trait="少女乐队", count=4)
+        if self.ctx.target_trait:
+            for t in pool:
+                if t.trait == self.ctx.target_trait:
+                    return t
+        return pool[0]
+
+    def _score_target_fit(self, target: QuestTarget, view: GameView) -> int:
+        """评估本局资源与某个未完成任务的契合度，用于开局动态选最优目标。"""
+        spec = get_trait_spec(target.trait)
+        if spec is None:
+            return 0
+        score = 0
+        portal = view.portal or ""
+        if portal:
+            if any(p in portal for p in spec.portals):
+                score += 80
+            elif target.trait in portal:
+                score += 70
+        for aug in view.augments:
+            if any(a in aug for a in spec.augments):
+                score += 90
+            elif spec.emblem and spec.emblem in aug:
+                score += 90
+            elif target.trait in aug:
+                score += 55
+        if spec.emblem and any(_is_target_emblem(eq.name, target.trait) for eq in view.equipment):
+            score += 75
+        if self.ctx.equipped_emblems.get(target.trait):
+            score += 75 * len(self.ctx.equipped_emblems[target.trait])
+        distinct = self._distinct_members_owned(view, target.trait)
+        score += len(distinct) * 18
+        if target.count <= 5:
+            score += 8  # 小阵容更容易速通，平分优先
+        # 已有高费核心成员加分
+        for name in distinct:
+            m = spec.member(name)
+            if m and m.cost >= 4:
+                score += 10
+        return score
+
+    def _update_target(self, view: GameView) -> QuestTarget:
+        unfinished = self._unfinished()
+        if not unfinished:
+            target = self._active_target()
+            self.ctx.target_trait = target.trait
+            self.ctx.target_count = target.count
+            return target
+        if self.cfg.lock_target:
+            target = unfinished[0]
+            self.ctx.target_trait = target.trait
+            self.ctx.target_count = target.count
+            self.ctx.target_locked = True
+            return target
+
+        current = next((t for t in unfinished if t.trait == self.ctx.target_trait), None)
+        scored = sorted(
+            ((self._score_target_fit(t, view), -t.count, t) for t in unfinished),
+            key=lambda x: (x[0], x[1]),
+            reverse=True,
+        )
+        best_score, _, best = scored[0]
+        if current is None:
+            self.ctx.target_trait = best.trait
+            self.ctx.target_count = best.count
+            return best
+        cur_score = self._score_target_fit(current, view)
+        if (
+            self.cfg.allow_dynamic_switch_plane1
+            and view.plane <= 1
+            and best.trait != current.trait
+            and best_score >= cur_score + 30
+        ):
+            self.ctx.target_trait = best.trait
+            self.ctx.target_count = best.count
+            return best
+        return current
+
+    def _distinct_members_owned(self, view: GameView, trait: str) -> set[str]:
+        return {norm_name(u.name) for u in view.all_units() if u.name and is_member_of(u.name, trait)}
+
+    def _distinct_members_on_board(self, view: GameView, trait: str) -> set[str]:
+        return {norm_name(u.name) for u in view.board_units() if u.name and is_member_of(u.name, trait)}
+
+    def _emblem_bonus_on_board(self, view: GameView, trait: str) -> int:
+        owners = self.ctx.equipped_emblems.get(trait) or set()
+        if not owners:
+            return 0
+        board_norms = {norm_name(u.name) for u in view.board_units() if u.name}
+        # 只计算不在本羁绊成员内的佩戴者（重复佩戴到本羁绊成员不额外+1）
+        return sum(1 for owner in owners if owner in board_norms and not is_member_of(owner, trait))
+
+    def _board_trait_count(self, view: GameView, trait: str) -> int:
+        return len(self._distinct_members_on_board(view, trait)) + self._emblem_bonus_on_board(view, trait)
+
+    def _emblems_in_bag(self, view: GameView, trait: str) -> list[Any]:
+        return [eq for eq in view.equipment if _is_target_emblem(eq.name, trait)]
+
+    def _sync_facts(self, view: GameView) -> None:
+        if view.node:
+            self.ctx.last_node = view.node
+        if view.plane:
+            self.ctx.plane = view.plane
+        # 追踪所有未完成任务的场上最高人数（辅助核对）
+        for t in self._unfinished():
+            cnt = self._board_trait_count(view, t.trait)
+            if cnt > self.ctx.best_board_counts.get(t.trait, 0):
+                self.ctx.best_board_counts[t.trait] = cnt
+        # 从工具执行结果里确认刚完成的星徽穿戴
+        lt = view.last_tool_text or ""
+        if "装备" in lt and "星徽" in lt:
+            for t in self.cfg.active_targets():
+                spec = get_trait_spec(t.trait)
+                if spec and spec.emblem and spec.emblem in lt:
+                    m = re.search(r"给\s*([^\s(（]+)", lt)
+                    if m:
+                        self.ctx.equipped_emblems.setdefault(t.trait, set()).add(norm_name(m.group(1)))
+
+    def _check_banned(self, view: GameView) -> str | None:
+        if not self.cfg.auto_restart:
+            return None
+        for comp in self.cfg.banned_companions:
+            if any(comp in c for c in view.companions):
+                return f"遇到禁用奇遇伙伴：{comp}"
+        for aff in self.cfg.banned_affixes:
+            if any(aff in a for a in view.affixes):
+                return f"遇到禁用词条：{aff}"
+        return None
+
+    def _request_restart(self, view: GameView, reason: str) -> dict[str, Any]:
+        if not self.cfg.auto_restart:
+            return self._pause(f"需要重开但 auto_restart=False：{reason}")
+        if self.ctx.restarts_used >= self.cfg.max_restarts:
+            return self._pause(f"已达最大重开次数 {self.cfg.max_restarts}：{reason}")
+        self.ctx.want_restart = True
+        self.ctx.restart_reason = reason
+        if view.screen == "prepare":
+            return {"actions": [{"type": "key", "key": "escape", "reason": f"触发重开（{reason}），唤出中断弹窗"}]}
+        return self._pause(f"标记重开等待回到备战：{reason}")
+
+    # ── 投资环境选择 ────────────────────────────────────────────────────────
+
+    def _score_portal(self, card: ChoiceCard) -> tuple[int, str]:
+        text = f"{card.title} {card.desc}"
+        unfinished = self._unfinished()
+        best_score = UNIVERSAL_PORTALS.get(card.title.strip(), 0)
+        matched_trait = ""
+        if best_score == 0:
+            for k, v in UNIVERSAL_PORTALS.items():
+                if k in text:
+                    best_score = max(best_score, v)
+        for t in unfinished:
+            spec = get_trait_spec(t.trait)
+            if not spec:
+                continue
+            if any(p in text for p in spec.portals if "邀请" in p):
+                score = 160 + (10 if t.trait == self.ctx.target_trait else 0)
+                if score > best_score:
+                    best_score, matched_trait = score, t.trait
+            elif any(p in text for p in spec.portals if "概念股" in p):
+                score = 140 + (10 if t.trait == self.ctx.target_trait else 0)
+                if score > best_score:
+                    best_score, matched_trait = score, t.trait
+            elif f"【{t.trait}】" in text:
+                score = 110 + (10 if t.trait == self.ctx.target_trait else 0)
+                if score > best_score:
+                    best_score, matched_trait = score, t.trait
+        # 通用加分关键词
+        for kw, pts in (("财富宝钻", 40), ("星徽", 24), ("免费刷新", 20), ("金币", 16), ("经验", 14)):
+            if kw in card.desc:
+                best_score += pts
+        return best_score, matched_trait
+
+    def _handle_environment_choice(self, view: GameView) -> dict[str, Any]:
+        confirm_mark = view.mark_of(r"^确认$|^确认选择$")
+        if self.ctx.pending_portal_pick and not view.confirm_grey:
+            self.ctx.pending_portal_confirm = True
+            if confirm_mark is not None:
+                return {"actions": [{"type": "click", "mark": confirm_mark, "reason": f"确认投资环境：{self.ctx.pending_portal_pick}"}]}
+            return {"actions": [{"type": "click_text", "text": "确认", "reason": f"确认投资环境：{self.ctx.pending_portal_pick}"}]}
+        if not view.choices:
+            if confirm_mark is not None and not view.confirm_grey:
+                return {"actions": [{"type": "click", "mark": confirm_mark, "reason": "确认当前选中的投资环境"}]}
+            return self._pause("投资环境界面未识别到可选卡片，已暂停")
+        ranked = sorted(
+            ((*self._score_portal(c), i, c) for i, c in enumerate(view.choices)),
+            key=lambda x: (x[0], -x[2]),
+            reverse=True,
+        )
+        score, matched_trait, _, best = ranked[0]
+        if matched_trait:
+            t = next((x for x in self._unfinished() if x.trait == matched_trait), None)
+            if t:
+                self.ctx.target_trait = t.trait
+                self.ctx.target_count = t.count
+        # 若最佳环境太弱且还有免费刷新次数，先刷一次投资环境
+        if score < 38 and view.portal_refresh_left > 0:
+            rf = view.mark_of(r"刷新")
+            if rf is not None:
+                return {"actions": [{"type": "click", "mark": rf, "reason": f"当前环境偏弱({best.title}={score})，使用免费刷新"}]}
+        self.ctx.pending_portal_pick = best.title
+        if best.mark is not None:
+            return {"actions": [{"type": "click", "mark": best.mark, "reason": f"选择投资环境：{best.title} (评分 {score})"}]}
+        return {"actions": [{"type": "click_text", "text": best.title, "reason": f"选择投资环境：{best.title} (评分 {score})"}]}
+
+    # ── 投资策略选择 ────────────────────────────────────────────────────────
+
+    def _score_strategy(self, card: ChoiceCard, target: QuestTarget) -> tuple[int, str]:
+        text = f"{card.title} {card.desc}"
+        score = 0
+        matched = ""
+        for t in self._unfinished():
+            spec = get_trait_spec(t.trait)
+            if not spec:
+                continue
+            is_cur = t.trait == target.trait
+            cur_bonus = 45 if is_cur else 0
+            if spec.emblem and f"{spec.emblem}套组" in text:
+                cand = 210 + cur_bonus
+                if cand > score:
+                    score, matched = cand, t.trait
+            elif spec.emblem and spec.emblem in text:
+                cand = 185 + cur_bonus
+                if cand > score:
+                    score, matched = cand, t.trait
+            elif any(a in card.title for a in spec.augments):
+                cand = 190 + cur_bonus
+                if cand > score:
+                    score, matched = cand, t.trait
+            elif f"【{t.trait}】" in text:
+                cand = 120 + cur_bonus
+                if cand > score:
+                    score, matched = cand, t.trait
+        # 叠加通用高价值策略（财富宝钻 / 随机星徽 / 经济 / 经验）
+        best_univ = 0
+        for kw, pts in UNIVERSAL_AUGMENT_SCORES:
+            if kw in text:
+                best_univ = max(best_univ, pts)
+        score += best_univ
+        return score, matched
+
+    def _handle_strategy_choice(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_mark = view.mark_of(r"^确认$|^确认选择$")
+        if not view.choices:
+            if confirm_mark is not None and not view.confirm_grey:
+                return {"actions": [{"type": "click", "mark": confirm_mark, "reason": "确认投资策略"}]}
+            return self._pause("投资策略界面未识别到可选卡片，已暂停")
+        ranked = sorted(
+            ((*self._score_strategy(c, target), i, c) for i, c in enumerate(view.choices)),
+            key=lambda x: (x[0], -x[2]),
+            reverse=True,
+        )
+        score, matched, _, best = ranked[0]
+        # 如果最好的卡片仍然没有命中目标羁绊也没有星徽/宝钻，优先用单卡免费刷新
+        if score < 35 and view.strategy_refresh_marks:
+            rf_mark = view.strategy_refresh_marks[0]
+            return {"actions": [{"type": "click", "mark": rf_mark, "reason": f"投资策略未命中目标/星徽(最高分 {score})，免费刷新"}]}
+        if matched and view.plane <= 1 and self.cfg.allow_dynamic_switch_plane1 and not self.cfg.lock_target:
+            t = next((x for x in self._unfinished() if x.trait == matched), None)
+            if t and matched != target.trait:
+                self.ctx.target_trait = t.trait
+                self.ctx.target_count = t.count
+        actions: list[dict[str, Any]] = []
+        if best.mark is not None:
+            actions.append({"type": "click", "mark": best.mark, "reason": f"选择投资策略：{best.title} (评分 {score})"})
+        else:
+            actions.append({"type": "click_text", "text": best.title, "reason": f"选择投资策略：{best.title} (评分 {score})"})
+        if confirm_mark is not None:
+            actions.append({"type": "click_text", "text": "确认", "reason": "确认投资策略"})
+        return {"actions": actions}
+
+    # ── 主角光环选择 ────────────────────────────────────────────────────────
+
+    def _score_spotlight(self, card: ChoiceCard, target: QuestTarget) -> int:
+        text = f"{card.title} {card.desc}"
+        score = 0
+        if is_social_spotlight(card.title) or "社交达人" in text or "社交大师" in text:
+            score += 120
+        if target.trait in text:
+            score += 90
+        for kw, pts in (
+            ("星徽", 80),
+            ("宝钻", 80),
+            ("人口", 75),
+            ("上阵", 65),
+            ("刷新", 45),
+            ("金币", 40),
+            ("经济", 38),
+            ("经验", 35),
+            ("伤害", 25),
+            ("护盾", 20),
+            ("回复", 20),
+            ("生命", 18),
+        ):
+            if kw in text:
+                score += pts
+        return score
+
+    def _handle_spotlight_choice(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_mark = view.mark_of(r"^确认$|^确认选择$")
+        if not view.choices:
+            # 选主角阶段：优先点场上已部署的目标羁绊高费成员
+            best_mark = None
+            best_score = -1
+            for idx, lbl in sorted(view.marks.items()):
+                if is_member_of(lbl, target.trait):
+                    spec = get_trait_spec(target.trait)
+                    mi = spec.member(lbl) if spec else None
+                    sc = 100 + (mi.cost * 10 if mi else 0)
+                    if sc > best_score:
+                        best_score, best_mark = sc, idx
+            if best_mark is not None:
+                return {"actions": [{"type": "click", "mark": best_mark, "reason": f"选择 {target.trait} 成员作为主角光环载体"}]}
+            if confirm_mark is not None and not view.confirm_grey:
+                return {"actions": [{"type": "click", "mark": confirm_mark, "reason": "确认主角光环"}]}
+            return self._pause("主角光环界面未识别到可选卡片，已暂停")
+        ranked = sorted(
+            ((self._score_spotlight(c, target), -i, c) for i, c in enumerate(view.choices)),
+            key=lambda x: (x[0], x[1]),
+            reverse=True,
+        )
+        score, _, best = ranked[0]
+        # 若结果很差且有免费刷新（或刷新费<=1 且金币充裕），刷一次
+        can_cheap_rf = (view.spotlight_refresh_left or 0) > 0 and (
+            (view.spotlight_refresh_cost or 0) == 0 or ((view.spotlight_refresh_cost or 99) <= 1 and (view.gold or 0) >= 25)
+        )
+        if score < 35 and can_cheap_rf:
+            rf_mark = view.mark_of(r"刷新还剩|刷新")
+            if rf_mark is not None:
+                return {"actions": [{"type": "click", "mark": rf_mark, "reason": f"光环选项偏弱({score})，使用低价/免费刷新"}]}
+        actions: list[dict[str, Any]] = []
+        if best.mark is not None:
+            actions.append({"type": "click", "mark": best.mark, "reason": f"选择主角光环：{best.title} (评分 {score})"})
+        else:
+            actions.append({"type": "click_text", "text": best.title, "reason": f"选择主角光环：{best.title} (评分 {score})"})
+        if confirm_mark is not None:
+            actions.append({"type": "click_text", "text": "确认", "reason": "确认主角光环"})
+        return {"actions": actions}
+
+    # ── 补给与遭遇 ──────────────────────────────────────────────────────────
+
+    def _score_supply(self, card: ChoiceCard, view: GameView, target: QuestTarget) -> int:
+        score = 0
+        owned = self._distinct_members_owned(view, target.trait)
+        spec = get_trait_spec(target.trait)
+        if is_member_of(card.title, target.trait):
+            mi = spec.member(card.title) if spec else None
+            cost = mi.cost if mi else 2
+            if norm_name(card.title) not in owned:
+                score += 140 + cost * 8
+            else:
+                score += 55 + cost * 5
+        else:
+            # 顺便兼顾其他未完成任务的缺卡（平面 1 特别有用）
+            for t in self._unfinished():
+                if t.trait != target.trait and is_member_of(card.title, t.trait):
+                    score += 35 if view.plane <= 1 else 10
+                    break
+            score += STRONG_FILLERS.get(card.title, 0)
+        desc = card.desc or ""
+        if spec and spec.emblem and spec.emblem in desc:
+            score += 180
+        elif "财富宝钻" in desc:
+            score += 140
+        elif "星徽" in desc:
+            score += 80
+        elif "红钻" in desc and any("红钻" == _norm_eq(a) for a, _ in (spec.emblem_recipes if spec else ())):
+            score += 95
+        elif "蓝钻" in desc and any("蓝钻" == _norm_eq(a) for a, _ in (spec.emblem_recipes if spec else ())):
+            score += 95
+        elif "红钻" in desc or "蓝钻" in desc:
+            score += 45
+        elif "武装箱" in desc or "秘典" in desc:
+            score += 40
+        return score
+
+    def _handle_supply(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        confirm_mark = view.mark_of(r"^确认$|^确认选择$|^选择$")
+        if not view.choices:
+            if confirm_mark is not None and not view.confirm_grey:
+                return {"actions": [{"type": "click", "mark": confirm_mark, "reason": "确认补给"}]}
+            return self._pause("补给界面未识别到可选组，已暂停")
+        ranked = sorted(
+            ((self._score_supply(c, view, target), -i, c) for i, c in enumerate(view.choices)),
+            key=lambda x: (x[0], x[1]),
+            reverse=True,
+        )
+        score, _, best = ranked[0]
+        actions: list[dict[str, Any]] = []
+        if best.mark is not None:
+            actions.append({"type": "click", "mark": best.mark, "reason": f"选中补给组：{best.title} (评分 {score})"})
+        elif best.x is not None and best.y is not None:
+            actions.append({"type": "click", "x": best.x, "y": best.y, "reason": f"选中补给组：{best.title} (评分 {score})"})
+        else:
+            actions.append({"type": "click_text", "text": best.title, "reason": f"选中补给组：{best.title} (评分 {score})"})
+        if confirm_mark is not None:
+            confirm_txt = view.marks.get(confirm_mark, "确认").strip() or "确认"
+            actions.append({"type": "click_text", "text": confirm_txt, "reason": "确认补给选择"})
+        return {"actions": actions}
+
+    def _score_encounter(self, card: ChoiceCard, view: GameView, target: QuestTarget) -> int:
+        text = f"{card.title} {card.desc}"
+        score = 0
+        if target.trait in text:
+            score += 80
+        for kw, pts in (
+            ("财富宝钻", 100),
+            ("星徽", 70),
+            ("秘典", 65),
+            ("武装箱", 45),
+            ("红钻", 45),
+            ("蓝钻", 45),
+            ("金币", 30),
+            ("经验", 28),
+            ("免费", 25),
+        ):
+            if kw in text:
+                score += pts
+        if (view.hp or 100) <= self.cfg.low_hp_panic and ("失去" in text or "扣除" in text or "难度" in text):
+            score -= 60
+        return score
+
+    def _handle_encounter_choice(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        m_sel = view.mark_of(r"^选择$|^确认$|^确认选择$")
+        if not view.choices:
+            if m_sel is not None:
+                return {"actions": [{"type": "click", "mark": m_sel, "reason": "确认遭遇选择"}]}
+            return self._pause("遭遇界面未识别到可选卡片，已暂停")
+        ranked = sorted(
+            ((self._score_encounter(c, view, target), -i, c) for i, c in enumerate(view.choices)),
+            key=lambda x: (x[0], x[1]),
+            reverse=True,
+        )
+        score, _, best = ranked[0]
+        actions: list[dict[str, Any]] = []
+        if best.mark is not None:
+            actions.append({"type": "click", "mark": best.mark, "reason": f"选中遭遇奖励：{best.title} (评分 {score})"})
+        else:
+            actions.append({"type": "click_text", "text": best.title, "reason": f"选中遭遇奖励：{best.title} (评分 {score})"})
+        if m_sel is not None:
+            sel_txt = view.marks.get(m_sel, "选择").strip() or "选择"
+            actions.append({"type": "click_text", "text": sel_txt, "reason": "确认遭遇选择"})
+        return {"actions": actions}
+
+    # ── 幕后茶歇 / 黑市 / 开拓商店 ──────────────────────────────────────────
+
+    def _tea_click(self, label: str, reason: str, view: GameView, mark: int | None = None) -> dict[str, Any]:
+        if mark is None:
+            for idx, lbl in sorted(view.marks.items()):
+                if lbl.strip() == label:
+                    mark = idx
+                    break
+        if mark is not None:
+            return {"actions": [{"type": "click", "mark": mark, "reason": reason}]}
+        for m in re.finditer(r"\((\d+\.\d+),(\d+\.\d+)\)\s*([^\n]+)", view.raw_text):
+            if label in m.group(3):
+                return {"actions": [{"type": "click", "x": float(m.group(1)), "y": float(m.group(2)), "reason": reason}]}
+        return {"actions": [{"type": "click_text", "text": label, "reason": reason}]}
+
+    def _handle_tea_break(self, view: GameView) -> dict[str, Any]:
+        """幕后茶歇一律选右侧回血选项。"""
+        marks = {idx: lbl.strip() for idx, lbl in view.marks.items()}
+        vals = list(marks.values())
+        lt = view.last_tool_text or ""
+        exec_part = lt.split("## 现在的界面")[0].split("## 当前界面")[0]
+        m_click = re.search(r"点击「([^」]+)」", exec_part)
+        last_clicked = m_click.group(1).strip() if m_click else ""
+        if "确认" in vals and not view.confirm_grey and last_clicked != "确认":
+            return self._tea_click("确认", "确认茶歇回血选项", view)
+        if "开启" in vals and "领取茶歇奖励" in view.raw_text and last_clicked != "开启":
+            return self._tea_click("开启", "领取茶歇奖励", view)
+        for label in ("享用茶歇", "摇一摇", "美餐时间"):
+            if label in vals and last_clicked != label:
+                return self._tea_click(label, f"茶歇选右侧回血：{label}", view)
+        for idx, lbl in sorted(marks.items()):
+            if lbl != last_clicked and any(k in lbl for k in ("回复", "生命值", "来杯好茶", "回血")):
+                return self._tea_click(lbl, f"茶歇选右侧回血：{lbl}", view, mark=idx)
+        for back in ("返回备战界面", "返回"):
+            if back in vals and last_clicked != back:
+                return self._tea_click(back, "茶歇已完成，返回备战", view)
+        return self._pause("幕后茶歇未识别到右侧回血选项，已暂停")
+
+    def _handle_black_market(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        spec = get_trait_spec(target.trait)
+        priorities = [spec.emblem] if (spec and spec.emblem) else []
+        priorities.extend(["财富宝钻", "星徽秘典", "红钻", "蓝钻"])
+        for kw in priorities:
+            if not kw:
+                continue
+            m = view.mark_of(re.escape(kw))
+            if m is not None:
+                return {"actions": [{"type": "click", "mark": m, "reason": f"黑市购买：{kw}"}]}
+        return {"actions": [{"type": "click", "x": BLACK_MARKET_CLOSE[0], "y": BLACK_MARKET_CLOSE[1], "reason": "关闭黑市返回备战"}]}
+
+    # ── 备战阶段核心规划 ────────────────────────────────────────────────────
+
+    def _desired_level(self, view: GameView, target: QuestTarget) -> tuple[int, int]:
+        """返回 (希望升到的等级, 刷牌前至少需要的等级)。"""
+        spec = get_trait_spec(target.trait)
+        emblems = self._emblem_bonus_on_board(view, target.trait) + len(self._emblems_in_bag(view, target.trait))
+        needed_units = max(1, target.count - emblems)
+        owned = self._distinct_members_owned(view, target.trait)
+        missing_costs = [m.cost for m in (spec.members if spec else ()) if norm_name(m.name) not in owned]
+        max_missing_cost = max(missing_costs) if missing_costs else 1
+        if max_missing_cost >= 5 or needed_units >= 7:
+            roll_lv = max(needed_units, self.cfg.min_level_to_roll_high)
+        elif max_missing_cost >= 4 or needed_units >= 5:
+            roll_lv = max(needed_units, self.cfg.min_level_to_roll_mid)
+        else:
+            roll_lv = max(needed_units, self.cfg.min_level_to_roll_low)
+        want_lv = min(self.cfg.max_target_level, max(needed_units, roll_lv))
+        return want_lv, min(self.cfg.max_target_level, roll_lv)
+
+    def _reserve_gold(self, view: GameView, target: QuestTarget) -> int:
+        hp = view.hp if view.hp is not None else 100
+        if hp <= self.cfg.low_hp_panic:
+            return 0
+        if view.plane >= 3:
+            emblems = self._emblem_bonus_on_board(view, target.trait)
+            if self._board_trait_count(view, target.trait) < target.count and (view.pop_cap or 0) < max(1, target.count - emblems):
+                return 0
+            return 10 if self._board_trait_count(view, target.trait) < target.count else 20
+        if view.plane == 2:
+            if (view.pop_cap or 0) < target.count and (view.gold or 0) >= 30:
+                return 20
+            return 30 if hp <= 60 else min(self.cfg.interest_gold_cap, 40)
+        return self.cfg.interest_gold_cap
+
+    def _plan_open_box(self, view: GameView) -> dict[str, Any] | None:
+        for u in view.bench:
+            if not u.empty and u.is_item and u.name and OPENABLE_BOX_RE.search(u.name):
+                return {"type": "open", "zone": "bench", "index": u.index, "reason": f"开启备战席道具：{u.name}"}
+        return None
+
+    def _plan_compose_emblem(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+        spec = get_trait_spec(target.trait)
+        if not spec or not spec.emblem_recipes:
+            return None
+        eqs = view.equipment
+        if len(eqs) < 2:
+            return None
+        for a_name, b_name in spec.emblem_recipes:
+            na, nb = _norm_eq(a_name), _norm_eq(b_name)
+            idx_a = next((e.index for e in eqs if _norm_eq(e.name) == na), None)
+            idx_b = next((e.index for e in eqs if _norm_eq(e.name) == nb and e.index != idx_a), None)
+            if idx_a is not None and idx_b is not None:
+                return {
+                    "type": "compose",
+                    "item": idx_a,
+                    "onto": idx_b,
+                    "reason": f"合成目标星徽 {spec.emblem}（{a_name}+{b_name}）",
+                }
+        return None
+
+    def _plan_equip_emblem_or_gear(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+        board = view.board_units()
+        if not board or not view.equipment:
+            return None
+        # 1) 优先穿戴目标星徽给非本羁绊的已上场角色
+        emblems = self._emblems_in_bag(view, target.trait)
+        if emblems:
+            owners = self.ctx.equipped_emblems.get(target.trait) or set()
+            cands = [
+                u for u in board
+                if u.name and not is_member_of(u.name, target.trait) and norm_name(u.name) not in owners
+            ]
+            if cands:
+                cands.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+                host = cands[0]
+                return {
+                    "type": "equip",
+                    "item": emblems[0].index,
+                    "zone": host.zone,
+                    "index": host.index,
+                    "reason": f"给非目标角色 {host.name} 穿戴 {emblems[0].name} 以计入 {target.trait}",
+                }
+        # 2) 装备栏有战斗成品装（排除钻石/星徽组件）且积压>=2件时，给最强目标角色穿上稳战力
+        reserved = _emblem_components_for(target.trait)
+        combat_items = [
+            e for e in view.equipment
+            if _norm_eq(e.name) not in {_norm_eq(x) for x in NON_COMBAT_ITEMS}
+            and _norm_eq(e.name) not in reserved
+            and not _is_emblem_name(e.name)
+            and e.category not in ("简易", "基础")
+        ]
+        if combat_items and (len(combat_items) >= 2 or view.plane >= 2):
+            target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
+            pool = target_board or board
+            pool.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+            host = pool[0]
+            return {
+                "type": "equip",
+                "item": combat_items[0].index,
+                "zone": host.zone,
+                "index": host.index,
+                "reason": f"给主力 {host.name} 穿戴装备 {combat_items[0].name} 提升通关战力",
+            }
+        return None
+
+    def _safe_to_sell(self, unit: UnitSlot, target: QuestTarget) -> bool:
+        if unit.empty or unit.is_item or unit.fixed or not unit.name:
+            return False
+        if is_member_of(unit.name, target.trait):
+            return False
+        if unit.name in ("认不出", "未知"):
+            return False
+        owners = self.ctx.equipped_emblems.get(target.trait) or set()
+        if norm_name(unit.name) in owners:
+            return False
+        return True
+
+    def _sell_victim(self, view: GameView, target: QuestTarget, *, allow_board: bool = False) -> UnitSlot | None:
+        bench_cands = [u for u in view.bench_units() if self._safe_to_sell(u, target)]
+        if bench_cands:
+            bench_cands.sort(key=lambda u: (u.stars, STRONG_FILLERS.get(u.name, 0), u.cost or 1))
+            return bench_cands[0]
+        if allow_board:
+            board_cands = [u for u in view.board_units() if self._safe_to_sell(u, target) and u.stars <= 1]
+            if board_cands:
+                board_cands.sort(key=lambda u: (STRONG_FILLERS.get(u.name, 0), u.cost or 1))
+                return board_cands[0]
+        return None
+
+    def _plan_buy(self, view: GameView, target: QuestTarget) -> list[dict[str, Any]]:
+        if not view.shop:
+            return []
+        gold = view.gold if view.gold is not None else 0
+        free_bench = len(view.empty_slots("bench"))
+        owned_distinct = self._distinct_members_owned(view, target.trait)
+        spec = get_trait_spec(target.trait)
+        pop_cur = view.pop_cur if view.pop_cur is not None else len(view.board_units())
+        pop_cap = view.pop_cap if view.pop_cap is not None else 4
+        reserve = self._reserve_gold(view, target)
+
+        scored: list[tuple[int, int, Any, bool]] = []
+        for s in view.shop:
+            if s.empty or s.is_equip or s.is_item or not s.name:
+                continue
+            cost = _estimate_shop_cost(s.cost)
+            nn = norm_name(s.name)
+            if is_member_of(s.name, target.trait):
+                if nn not in owned_distinct:
+                    scored.append((200 + cost * 5, s.slot, s, True))
+                else:
+                    copies = view.count_copies_equiv(lambda u, k=nn: norm_name(u.name) == k)
+                    if copies < 9 and gold >= max(cost, reserve if view.plane <= 1 else 0):
+                        scored.append((110 + cost * 3, s.slot, s, False))
+            elif view.plane <= 1 and pop_cur < pop_cap and STRONG_FILLERS.get(s.name, 0) >= 14 and gold >= cost:
+                scored.append((55 + STRONG_FILLERS.get(s.name, 0), s.slot, s, False))
+            elif view.plane <= 1 and any(is_member_of(s.name, t.trait) for t in self._unfinished() if t.trait != target.trait):
+                if gold >= max(cost, reserve):
+                    scored.append((45, s.slot, s, False))
+            elif spec and self._board_trait_count(view, target.trait) < target.count and pop_cur < pop_cap and gold >= cost:
+                # 人口没填满且缺战力，买张便宜卡撑场
+                if cost <= 2:
+                    scored.append((30, s.slot, s, False))
+
+        if not scored:
+            return []
+        scored.sort(key=lambda x: (x[0], -x[1]), reverse=True)
+        prio, _, best, is_missing_target = scored[0]
+        cost = _estimate_shop_cost(best.cost)
+
+        # 缺核心新成员时允许卖非目标备战席凑钱或腾格
+        if is_missing_target:
+            actions: list[dict[str, Any]] = []
+            if free_bench <= 0:
+                if not self.cfg.allow_sell_filler_for_target:
+                    return []
+                victim = self._sell_victim(view, target, allow_board=False)
+                if victim is None:
+                    return []
+                actions.append({"type": "sell", "zone": victim.zone, "index": victim.index, "reason": f"为购入目标成员 {best.name} 腾格"})
+            if gold < cost and not actions:
+                if not self.cfg.allow_sell_filler_for_target:
+                    return []
+                victim = self._sell_victim(view, target, allow_board=(view.plane >= 2))
+                if victim is None:
+                    return []
+                actions.append({"type": "sell", "zone": victim.zone, "index": victim.index, "reason": f"为购入目标成员 {best.name} 凑钱"})
+            if gold >= cost or actions:
+                actions.append({"type": "buy", "slot": best.slot, "reason": f"购入缺失目标成员 {best.name} ({target.trait})"})
+            return actions
+
+        if free_bench <= 0 or gold < cost:
+            return []
+        if prio < 55 and gold < reserve + cost:
+            return []
+        return [{"type": "buy", "slot": best.slot, "reason": f"购入 {best.name}"}]
+
+    def _plan_deploy(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+        spec = get_trait_spec(target.trait)
+        board = view.board_units()
+        bench = view.bench_units()
+        if not bench:
+            return None
+        board_norms = {norm_name(u.name) for u in board if u.name}
+        pop_cur = view.pop_cur if view.pop_cur is not None else len(board)
+        pop_cap = view.pop_cap if view.pop_cap is not None else 4
+        empty_front = view.empty_slots("front")
+        empty_back = view.empty_slots("back")
+
+        def want_slot(pos: str) -> tuple[str, int] | None:
+            if pos == "前台" and empty_front:
+                return "front", empty_front[0].index
+            if pos == "后台" and empty_back:
+                return "back", empty_back[0].index
+            if empty_front:
+                return "front", empty_front[0].index
+            if empty_back:
+                return "back", empty_back[0].index
+            return None
+
+        # 1) 优先上阵尚未上场的「不同名」目标成员
+        missing_on_board = [
+            u for u in bench
+            if u.name and is_member_of(u.name, target.trait) and norm_name(u.name) not in board_norms and not u.fixed
+        ]
+        if missing_on_board:
+            missing_on_board.sort(key=lambda u: (u.stars, u.cost or 1), reverse=True)
+            cand = missing_on_board[0]
+            mi = spec.member(cand.name) if spec else None
+            pos = mi.position if mi else (cand.position or "前后台")
+            if pop_cur < pop_cap:
+                slot = want_slot(pos)
+                if slot is not None:
+                    return {
+                        "type": "move",
+                        "zone": "bench",
+                        "index": cand.index,
+                        "to_zone": slot[0],
+                        "to_index": slot[1],
+                        "reason": f"部署目标成员 {cand.name} ({target.trait})",
+                    }
+            # 人口已满：换下场上一个非目标低价值角色
+            owners = self.ctx.equipped_emblems.get(target.trait) or set()
+            swappable = [
+                u for u in board
+                if u.name and not u.fixed and not is_member_of(u.name, target.trait)
+            ]
+            if swappable:
+                # 优先不换掉戴着目标星徽的人
+                swappable.sort(key=lambda u: (1 if norm_name(u.name) in owners else 0, u.stars, u.cost or 1))
+                out = swappable[0]
+                return {
+                    "type": "move",
+                    "zone": "bench",
+                    "index": cand.index,
+                    "to_zone": out.zone,
+                    "to_index": out.index,
+                    "reason": f"用目标成员 {cand.name} 替换 {out.name} 以推进 {target.trait}",
+                }
+
+        # 2) 人口还有空位：上阵最强非固定备战席角色稳战力
+        if pop_cur < pop_cap and (empty_front or empty_back):
+            fillers = [u for u in bench if u.name and not u.fixed and not u.is_item]
+            if fillers:
+                fillers.sort(
+                    key=lambda u: (
+                        1 if is_member_of(u.name, target.trait) else 0,
+                        u.stars,
+                        STRONG_FILLERS.get(u.name, 0),
+                        u.cost or 1,
+                    ),
+                    reverse=True,
+                )
+                cand = fillers[0]
+                pos = cand.position or "前后台"
+                slot = want_slot(pos)
+                if slot is not None:
+                    return {
+                        "type": "move",
+                        "zone": "bench",
+                        "index": cand.index,
+                        "to_zone": slot[0],
+                        "to_index": slot[1],
+                        "reason": f"填满人口：部署 {cand.name}",
+                    }
+        return None
+
+    def _plan_sell_for_interest(self, view: GameView, target: QuestTarget) -> dict[str, Any] | None:
+        gold = view.gold
+        if gold is None or gold >= self.cfg.interest_gold_cap:
+            return None
+        need = 10 - (gold % 10)
+        if need > 3:
+            return None
+        victim = self._sell_victim(view, target, allow_board=False)
+        if victim is None or victim.stars > 1:
+            return None
+        # 只卖 1 星非目标打工卡去卡 10 金利息整点
+        est = victim.cost or 1
+        if est >= need:
+            return {"type": "sell", "zone": victim.zone, "index": victim.index, "reason": f"出售 {victim.name} 凑整吃利息"}
+        return None
+
+    def _prepare(self, view: GameView, target: QuestTarget) -> dict[str, Any]:
+        # 1) 开启备战席道具箱（如简易武装箱、星徽秘典）
+        box = self._plan_open_box(view)
+        if box is not None:
+            return {"actions": [box]}
+
+        # 2) 合成目标星徽
+        comp = self._plan_compose_emblem(view, target)
+        if comp is not None:
+            return {"actions": [comp]}
+
+        # 3) 穿戴目标星徽或战斗装备
+        eq = self._plan_equip_emblem_or_gear(view, target)
+        if eq is not None:
+            return {"actions": [eq]}
+
+        # 4) 购买缺失的目标成员 / 升星 / 稳战力打工卡
+        buys = self._plan_buy(view, target)
+        if buys:
+            return {"actions": buys}
+
+        # 5) 部署目标成员并填满人口
+        dep = self._plan_deploy(view, target)
+        if dep is not None:
+            return {"actions": [dep]}
+
+        # 6) 升级买经验（凑够目标人口与 4/5 费刷新概率）
+        gold = view.gold if view.gold is not None else 0
+        lv = view.level if view.level is not None else 1
+        want_lv, roll_lv = self._desired_level(view, target)
+        reserve = self._reserve_gold(view, target)
+        cur_trait_cnt = self._board_trait_count(view, target.trait)
+        if lv < want_lv and gold >= 4:
+            urgent_pop = (view.pop_cap or 0) < max(1, target.count - self._emblem_bonus_on_board(view, target.trait)) and view.plane >= 2
+            if gold >= reserve + 4 or (urgent_pop and gold >= 24) or (view.plane >= 3 and cur_trait_cnt < target.count):
+                return {"actions": [{"type": "buy_exp", "times": 1, "reason": f"升经验至目标等级 {want_lv}（当前 {lv}，{target.trait} {cur_trait_cnt}/{target.count}）"}]}
+
+        # 7) 刷新搜牌找缺失的目标成员
+        spec = get_trait_spec(target.trait)
+        total_possible = len(spec.members) if spec else target.count
+        owned_distinct = len(self._distinct_members_owned(view, target.trait))
+        missing_needed = max(0, target.count - self._emblem_bonus_on_board(view, target.trait) - owned_distinct)
+        if missing_needed > 0 and owned_distinct < total_possible:
+            if view.free_refreshes > 0:
+                return {"actions": [{"type": "refresh", "reason": f"免费刷新寻找缺失的 {target.trait} 成员（已拥有 {owned_distinct}/{target.count}）"}]}
+            rc = view.refresh_cost or 2
+            if lv >= roll_lv and gold >= reserve + rc:
+                return {"actions": [{"type": "refresh", "reason": f"等级 {lv} 主动刷新寻找 {target.trait} 缺失成员（{cur_trait_cnt}/{target.count}）"}]}
+            if (view.hp or 100) <= self.cfg.low_hp_panic and gold >= rc:
+                return {"actions": [{"type": "refresh", "reason": f"低血量搜牌补强 {target.trait}"}]}
+
+        # 8) 顺手凑整吃利息
+        sell_int = self._plan_sell_for_interest(view, target)
+        if sell_int is not None:
+            return {"actions": [sell_int]}
+
+        # 9) 记录出战前各任务实时人数（兜底校验）
+        for t in self._unfinished():
+            self.ctx.last_ready_counts[t.trait] = self._board_trait_count(view, t.trait)
+        return {"actions": [{"type": "ready", "reason": f"出战（目标 {target.trait} {cur_trait_cnt}/{target.count}）"}]}
+
+    # ── 通用弹窗与默认界面 ──────────────────────────────────────────────────
+
+    def _handle_default_click(self, view: GameView) -> dict[str, Any]:
+        if view.screen == "quit_dialog":
+            if self.ctx.want_restart and self.cfg.auto_restart:
+                m_quit = view.mark_of(r"(放弃|结束)并结算")
+                self.ctx.restarts_used += 1
+                reason = self.ctx.restart_reason or "主动重开"
+                self.ctx.reset_run(keep_restarts=True, reason=f"abandoned:{reason}")
+                if m_quit is not None:
+                    return {"actions": [{"type": "click", "mark": m_quit, "reason": f"确认放弃并结算：{reason}"}]}
+                return {"actions": [{"type": "click_text", "text": "放弃并结算", "reason": f"确认放弃并结算：{reason}"}]}
+            return {"actions": [{"type": "key", "key": "escape", "reason": "关掉中断确认框"}]}
+        if view.screen == "tap_continue":
+            return {"actions": [{"type": "click_text", "text": "点击空白处继续", "reason": "继续过场"}]}
+        if view.screen == "difficulty":
+            m_start = view.mark_of(r"开始对局")
+            if m_start is not None:
+                return {"actions": [{"type": "click", "mark": m_start, "reason": "开始对局"}]}
+            return {"actions": [{"type": "click_text", "text": "开始对局", "reason": "开始对局"}]}
+        if view.screen == "home":
+            m = view.mark_of(r"开始|进入|标准博弈|货币战争")
+            if m is not None:
+                return {"actions": [{"type": "click", "mark": m, "reason": "从主页进入货币战争"}]}
+        if view.screen == "mode_resume":
+            if self.ctx.want_restart and self.cfg.auto_restart:
+                return self._request_restart(view, self.ctx.restart_reason or "重新开局")
+            m = view.mark_of(r"继续")
+            if m is not None:
+                return {"actions": [{"type": "click", "mark": m, "reason": "继续当前对局"}]}
+        if view.screen == "abandon_confirm":
+            if self.ctx.want_restart and self.cfg.auto_restart:
+                self.ctx.restarts_used += 1
+                reason = self.ctx.restart_reason or "主动重开"
+                self.ctx.reset_run(keep_restarts=True, reason=f"abandoned:{reason}")
+                return {"actions": [{"type": "click", "x": ABANDON_CONFIRM_POINT[0], "y": ABANDON_CONFIRM_POINT[1], "reason": "确认放弃并结算以重新开局"}]}
+            return self._pause("出现放弃并结算确认框，但未处于重开流程，已暂停")
+        if view.screen == "spotlight_info":
+            return {"actions": [{"type": "click", "x": SPOTLIGHT_INFO_CLOSE[0], "y": SPOTLIGHT_INFO_CLOSE[1], "reason": "关闭主角光环与奇遇详情"}]}
+        if view.screen == "spotlight_replace":
+            return {"actions": [{"type": "click", "mark": view.mark_of(r"取消"), "reason": "保留当前主角光环"}]} if view.mark_of(r"取消") else self._pause("出现替换主角光环弹窗，已暂停")
+        return self._pause(f"未识别或未适配界面 `{view.screen or 'unknown'}`，暂停保留现场")
+
+    def _wrap_decision(self, view: GameView, res: dict[str, Any]) -> dict[str, Any]:
+        if "analysis" in res and isinstance(res["analysis"], str) and res["analysis"].strip():
+            return res
+        actions = res.get("actions") or []
+        summary = "；".join(str(a.get("reason") or a.get("type") or "") for a in actions[:3] if isinstance(a, dict))
+        snap = self.progress.snapshot(self.cfg)
+        analysis = (
+            f"[trait_quest:{self.ctx.target_trait}({self.ctx.target_count}) "
+            f"{snap['done']}/{snap['total']}|{view.screen or 'unknown'}] {summary or '执行下一步操作'}"
+        )
+        return {"analysis": analysis, **res}
+
+    # ── 对外入口 ────────────────────────────────────────────────────────────
+
+    def decide(self, view: GameView) -> tuple[str, dict[str, Any]]:
+        self._sync_facts(view)
+
+        if view.screen and view.screen not in KNOWN_SCREENS:
+            self.ctx.unknown_streak += 1
+            if view.screen == "other" and self.ctx.unknown_streak < self.cfg.max_unknown_steps:
+                return "act", self._wrap_decision(
+                    view,
+                    {"actions": [{"type": "wait", "seconds": 1.5, "reason": f"等待过场结束 ({self.ctx.unknown_streak}/{self.cfg.max_unknown_steps})"}]},
+                )
+            return "act", self._wrap_decision(view, self._pause(f"遇到未适配界面 `{view.screen}`，暂停保留现场"))
+        self.ctx.unknown_streak = 0
+
+        if view.plane == 1:
+            banned = self._check_banned(view)
+            if banned:
+                return "act", self._wrap_decision(view, self._request_restart(view, banned))
+
+        if self.ctx.want_restart and view.screen == "prepare":
+            return "act", self._wrap_decision(view, self._request_restart(view, self.ctx.restart_reason or "主动重开"))
+
+        # 新对局清理上局上下文
+        if view.screen in ("home", "mode_select", "difficulty") and (self.ctx.last_node or self.ctx.want_restart):
+            self.ctx.reset_run(keep_restarts=True, reason=f"new_run_screen:{view.screen}")
+        elif view.screen == "environment_choice" and not self.ctx.want_restart and self.ctx.last_node not in ("", "1-1"):
+            self.ctx.reset_run(keep_restarts=True, reason="new_run_environment_choice")
+
+        if view.screen != "environment_choice":
+            self.ctx.pending_portal_pick = ""
+            self.ctx.pending_portal_confirm = False
+
+        target = self._update_target(view)
+
+        if view.screen == "environment_choice":
+            res = self._handle_environment_choice(view)
+        elif view.screen == "strategy_choice":
+            res = self._handle_strategy_choice(view, target)
+        elif view.screen == "spotlight_choice":
+            res = self._handle_spotlight_choice(view, target)
+        elif view.screen == "supply":
+            res = self._handle_supply(view, target)
+        elif view.screen == "encounter_choice":
+            res = self._handle_encounter_choice(view, target)
+        elif view.screen == "tea_break":
+            res = self._handle_tea_break(view)
+        elif view.screen == "black_market":
+            res = self._handle_black_market(view, target)
+        elif view.screen == "rail_shop":
+            res = {"actions": [{"type": "click", "x": BLACK_MARKET_CLOSE[0], "y": BLACK_MARKET_CLOSE[1], "reason": "关闭开拓商店返回备战"}]}
+        elif view.screen == "prepare":
+            res = self._prepare(view, target)
+        else:
+            res = self._handle_default_click(view)
+
+        actions = [a for a in (res.get("actions") or []) if isinstance(a, dict)]
+        norm_actions = [
+            (
+                a.get("type"),
+                a.get("text"),
+                a.get("key"),
+                a.get("x"),
+                a.get("y"),
+                a.get("slot"),
+                a.get("zone"),
+                a.get("index"),
+                a.get("to_zone"),
+                a.get("to_index"),
+                a.get("item"),
+                a.get("onto"),
+            )
+            for a in actions
+        ]
+        if view.screen == "prepare" and len(actions) == 1 and actions[0].get("type") == "refresh":
+            shop_sig = tuple(s.name for s in view.shop if not s.empty)
+            sig = f"{view.screen}:{norm_actions}:{view.gold}:{shop_sig}"
+        else:
+            sig = f"{view.screen}:{norm_actions}"
+        if sig == self.ctx.last_action_sig and view.screen == self.ctx.last_screen:
+            self.ctx.screen_streak += 1
+        else:
+            self.ctx.last_action_sig = sig
+            self.ctx.last_screen = view.screen
+            self.ctx.screen_streak = 1
+
+        if self.ctx.screen_streak > self.cfg.max_screen_streak:
+            self.ctx.screen_streak = 0
+            return "act", self._wrap_decision(view, self._pause(f"在 `{view.screen}` 连续执行相同动作超过 {self.cfg.max_screen_streak} 次，熔断暂停"))
+
+        return "act", self._wrap_decision(view, res)
+
+    def status(self, view: GameView | None = None) -> dict[str, Any]:
+        snap = self.progress.snapshot(self.cfg)
+        out: dict[str, Any] = {
+            "mode": "trait_quest",
+            "target_trait": self.ctx.target_trait,
+            "target_count": self.ctx.target_count,
+            "last_node": self.ctx.last_node,
+            "best_board_counts": dict(self.ctx.best_board_counts),
+            "want_restart": self.ctx.want_restart,
+            "restarts_used": self.ctx.restarts_used,
+            "progress": snap,
+        }
+        if view is not None and self.ctx.target_trait:
+            out["current_board_count"] = self._board_trait_count(view, self.ctx.target_trait)
+        return out

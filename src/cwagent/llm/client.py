@@ -223,6 +223,9 @@ def complete(profile: ModelEndpoint, system: str, messages: str | list[Message],
     from ..projector_farm import complete_projector_farm, is_projector_farm_model
     if profile.format == "projector_farm" or is_projector_farm_model(profile.model):
         return complete_projector_farm(profile.model, messages, tools, on_delta=on_delta)
+    from ..trait_quest import complete_trait_quest, is_trait_quest_model
+    if profile.format == "trait_quest" or is_trait_quest_model(profile.model):
+        return complete_trait_quest(profile.model, messages, tools, on_delta=on_delta)
     adapter = _ADAPTERS[profile.format]
     native = profile.tool_mode == "native"
     if tools and not native:

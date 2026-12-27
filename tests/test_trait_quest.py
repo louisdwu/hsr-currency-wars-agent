@@ -847,6 +847,7 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("2 个生存位", pg)
             self.assertIn("昔涟", pg)
             self.assertIn("永动机", pg)
+            self.assertIn("spotlight_replace", pg)
 
             # trait_quest 按需挂载记忆时：compact 下保留 lookup memory，裁掉整段通用经验以省显存
             mem_sys = raw_sys.replace("## 规则卡", "## 通用经验\n一大段通用经验内容\n\n## 规则卡")

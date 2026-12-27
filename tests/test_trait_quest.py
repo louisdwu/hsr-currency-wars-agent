@@ -823,6 +823,28 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertNotIn("- memory:", opt)
             self.assertIn("- trait:查羁绊", opt)
 
+            # trait_quest 按需挂载攻略时：列出目标对应攻略编号，保留 lookup guides/guide，但裁掉全量攻略目录
+            from types import SimpleNamespace
+
+            fake_guides = SimpleNamespace(
+                guides=[
+                    SimpleNamespace(code="G10", title="【5小小巨人】测试攻略", traits=["小小巨人"]),
+                    SimpleNamespace(code="G22", title="【7持续伤害】测试攻略", traits=["持续伤害"]),
+                ]
+            )
+            pg = engine.build_llm_quest_prompt(compact=True, vision_mode="auto", guides=fake_guides)
+            self.assertIn("G10:【5小小巨人】测试攻略", pg)
+            self.assertNotIn("G22:", pg)
+            self.assertIn("选定目标后必须选攻略并挂上", pg)
+            self.assertIn("guide", pg)
+            opt_g = engine.optimize_system_for_trait_quest(
+                raw_sys, pg, use_guides=False, has_guides=True, use_memories=False, compact=True
+            )
+            self.assertIn("- guides:查攻略", opt_g)
+            self.assertIn("- guide:全文", opt_g)
+            self.assertNotIn("## 攻略目录", opt_g)
+            self.assertNotIn("(攻略没有开启)", opt_g)
+
             # compact=True 时替换长规则卡并包含精简上下文与 3 件装备上限提醒
             long_sys = raw_sys + "\n超长规则段落" * 800
             opt_c = engine.optimize_system_for_trait_quest(

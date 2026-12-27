@@ -266,7 +266,7 @@ def load_compact_rules() -> str:
     return p.read_text(encoding="utf-8").strip() if p.exists() else ""
 
 
-def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always") -> str:
+def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always", guides=None) -> str:
     """为 LLM 模型生成当前未完成羁绊任务的目标说明（配合 session.py 置顶注入系统提示词）。"""
     from .catalog import get_trait_playbook, get_trait_spec
 
@@ -277,6 +277,7 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
     if not unfinished:
         return ""
 
+    has_guides = guides is not None and bool(getattr(guides, "guides", None))
     lines = [
         f"## 本局核心目标：羁绊链路任务（进度 {snap['done']}/{snap['total']}）",
         "本局必须在 **A6 及以上职级通关整局**，并尽量在结算时激活以下 **未完成羁绊任务中的至少一项**（达成任一项且通关即计为完成）：",
@@ -301,6 +302,12 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             pos_map = {"前台": "前", "后台": "后", "前后台": "双"}
             mem_txt = "、".join(f"{m.name}({m.cost}{pos_map.get(m.position, '')})" for m in spec.members)
             parts.append(f"成员:[{mem_txt}]")
+        if has_guides:
+            matched = [g for g in guides.guides if t.trait in (getattr(g, "traits", None) or [])]
+            if matched:
+                preview = "、".join(f"{g.code}:{g.title}" for g in matched[:3])
+                more = f" 等共{len(matched)}篇" if len(matched) > 3 else ""
+                parts.append(f"攻略:[{preview}{more}]")
         lines.append(" | ".join(parts))
 
     lines.extend(
@@ -309,12 +316,25 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             "1. **1 位面开局**：按投资环境、投资策略、星徽与发牌尽快锁定 1 个最顺的未完成目标，不要凑已完成或清单外的主羁绊。",
             "2. **2/3 位面或残局接管**：优先补场上**距离目标人数最近（差 1~2 人）且血量撑得住**的未完成羁绊；不在 2-5 后推倒重来，不留无关低费打工卡占格/卡人口。",
             "3. **通关优先**：血量<35 或连败时，先合装备、升星、上强力前排/治疗稳血，再凑最后 1~2 人。",
-            "4. **站位与装备纠错**：`前` 站前台、`后` 站后台；每个角色**最多装 3 件装备**，穿戴前先确认目标未满格；星徽材料（红/蓝钻）优先留给目标星徽。",
+            "4. **站位与装备纠错**：`前` 站前台、`后` 站后台；**有目标/攻略卡在备战席时，优先换下前台无关卡或打工卡**，不要因格子满就把核心卡晾在备战席；每个角色**最多装 3 件装备**，穿戴前先确认目标未满格；星徽材料（红/蓝钻）优先留给目标星徽。",
+        ]
+    )
+    if has_guides:
+        lines.extend(
+            [
+                "### 选定目标后必须选攻略并挂上",
+                "1. **锁定目标后立刻选攻略**：确定要走的目标羁绊后，先调用 `lookup(what=\"guides\", query=\"<目标羁绊>\")` 挑候选（若清单里只有 1 篇，直接 `lookup(what=\"guide\", query=\"Gxx\")` 看全文）。",
+                "2. **挂上攻略照着走**：选定最契合当前发牌/环境/星徽的一篇后，**在本次 `act` 的 `guide` 字段填入攻略编号（如 `\"G22\"`）**。挂上后每回合「当前状态」都会常驻显示该攻略的最终阵容、前中期过渡、站位和装备顺序，且 `roll` 会自动停在攻略缺卡上。",
+                "3. **严格按已挂攻略配队**：优先凑齐攻略最终阵容里的核心卡与挂件，站位和装备尽量按攻略走；中途因发牌/血量需要切换目标时，先查新攻略再更新 `guide` 字段。",
+            ]
+        )
+    lines.extend(
+        [
             "### 调用与输出节奏",
             "- 尽量把独立的 `buy` / `sell` / `move` / `compose` / `equip` 合并到一次 `act`（用名字操作不受装备栏重排影响）。",
             "- **同组 `actions` 里 `mark` 只能写在第一项**；后续要点击按钮（如「确认」）一律用 `{\"type\":\"click_text\",\"text\":\"确认\"}`。",
             "- **思考与 `analysis` 保持精炼（≤120 字直给结论与依据）**，`reason` 写短句，不复述已知面板数字。",
-            "- 上表已给出目标成员、星徽配方与核心装，勿重复 `lookup trait`；锁死目标后把当前目标和差谁记进 `run_notes`。",
+            "- 上表已给出目标成员、星徽配方与核心装，勿重复 `lookup trait`；锁死目标后把当前目标、所挂攻略编号和差谁记进 `run_notes`。",
         ]
     )
     if compact:
@@ -329,6 +349,7 @@ def optimize_system_for_trait_quest(
     quest_prompt: str,
     *,
     use_guides: bool = False,
+    has_guides: bool = False,
     use_memories: bool = False,
     compact: bool = False,
     vision_mode: str = "always",
@@ -345,13 +366,16 @@ def optimize_system_for_trait_quest(
     )
     # 2) 移除仅针对外部 MCP agent 的段落
     out = re.sub(r"\n经 MCP 接入的外部 agent[^\n]*\n", "\n", out)
-    # 3) 攻略关闭时去掉空的攻略目录和冗长攻略 lookup 说明
-    if not use_guides:
+    # 3) 完全没有攻略库时去掉攻略 lookup 说明；compact 且未开全局 use_guides 时裁掉全量攻略目录以省显存（目标清单已按羁绊列出匹配编号）
+    if not (use_guides or has_guides):
         out = re.sub(r"- guides:[^\n]*\n", "", out)
         out = re.sub(r"- guide:[^\n]*\n", "", out)
         out = re.sub(r"- equipment:[^\n]*\n", "", out)
         out = re.sub(r"攻略是玩家实战分享的完整阵容。[\s\S]*?(?=\n## )", "", out)
         out = re.sub(r"## 攻略目录\s*\n+同一主 C 的排在一起。\s*\n+\(攻略没有开启\)\s*\n*", "", out)
+    elif not use_guides:
+        # 仅 trait_quest 按需挂载攻略：保留 lookup guides/guide/equipment 说明，但裁掉全量攻略目录防止显存暴涨
+        out = re.sub(r"## 攻略目录\s*\n+同一主 C 的排在一起。[\s\S]*?(?=\n## )", "", out)
     # 4) 记忆关闭时去掉无用的 memory lookup 说明
     if not use_memories:
         out = re.sub(r"- memory:[^\n]*\n", "", out)

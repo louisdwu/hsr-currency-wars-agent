@@ -87,21 +87,25 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
     endpoint = eps["default"]
     memory_store = MemoryStore() if cfg.agent.use_memories else None
     memories = [m for m, _ in memory_store.all()] if memory_store is not None else []
-    guides = load_guides() if cfg.agent.use_guides else None
+    is_llm_trait_quest = bool(
+        trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest")
+    )
+    guides = load_guides() if (cfg.agent.use_guides or is_llm_trait_quest) else None
     assigned = find_guide(guide, guides) if guide else None
     index = NameIndex(paths.knowledge_db(), guide_stats=cfg.agent.use_guides)
     brain = ScreenAgent(eps, index, memories, load_rules(paths.root() / "knowledge" / "rules.md"), guides, assigned)
-    if trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest"):
+    if is_llm_trait_quest:
         from ..trait_quest.engine import build_llm_quest_prompt, optimize_system_for_trait_quest
 
         compact = bool(getattr(endpoint, "compact_context", False))
         vision_mode = str(getattr(endpoint, "vision_mode", "always") or "always")
-        quest_prompt = build_llm_quest_prompt(compact=compact, vision_mode=vision_mode)
+        quest_prompt = build_llm_quest_prompt(compact=compact, vision_mode=vision_mode, guides=guides)
         if quest_prompt:
             brain.system = optimize_system_for_trait_quest(
                 brain.system,
                 quest_prompt,
                 use_guides=cfg.agent.use_guides,
+                has_guides=guides is not None and bool(guides.guides),
                 use_memories=cfg.agent.use_memories,
                 compact=compact,
                 vision_mode=vision_mode,

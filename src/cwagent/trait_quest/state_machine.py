@@ -770,13 +770,19 @@ class TraitQuestStateMachine:
         exec_part = lt.split("## 现在的界面")[0].split("## 当前界面")[0]
         m_click = re.search(r"点击「([^」]+)」", exec_part)
         last_clicked = m_click.group(1).strip() if m_click else ""
-        if "确认" in vals and not view.confirm_grey and last_clicked != "确认":
+        in_submenu = "美餐时间" in vals or "返回" in vals
+        # 茶歇「确认」在部分分辨率/亮色皮肤下会被误判为灰置；选中美餐时间后直接点确认
+        if "确认" in vals and last_clicked != "确认" and (not view.confirm_grey or last_clicked == "美餐时间" or in_submenu):
             return self._tea_click("确认", "确认茶歇回血选项", view)
         if "开启" in vals and "领取茶歇奖励" in view.raw_text and last_clicked != "开启":
             return self._tea_click("开启", "领取茶歇奖励", view)
-        for label in ("享用茶歇", "摇一摇", "美餐时间"):
-            if label in vals and last_clicked != label:
-                return self._tea_click(label, f"茶歇选右侧回血：{label}", view)
+        if in_submenu:
+            if "美餐时间" in vals and last_clicked != "美餐时间":
+                return self._tea_click("美餐时间", "茶歇选右侧回血：美餐时间", view)
+        else:
+            for label in ("享用茶歇", "摇一摇", "美餐时间"):
+                if label in vals and last_clicked != label:
+                    return self._tea_click(label, f"茶歇选右侧回血：{label}", view)
         for idx, lbl in sorted(marks.items()):
             if lbl != last_clicked and any(k in lbl for k in ("回复", "生命值", "来杯好茶", "回血")):
                 return self._tea_click(lbl, f"茶歇选右侧回血：{lbl}", view, mark=idx)

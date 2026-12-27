@@ -610,6 +610,27 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(a2["actions"][0]["type"], "equip")
             self.assertEqual(a2["actions"][0]["index"], 2)
 
+    def test_tea_break_submenu_clicks_confirm_even_when_grey_false_positive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp)
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:tea_break\n"
+                "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+                "## 截图标号\n"
+                "1=W2-6;2=返回备战界面;3=10;4=享用茶歇;5=1;6=美餐时间;7=回复20小队生命值;8=确认;9=返回\n",
+                tool=(
+                    "## 执行结果\n"
+                    "- 点击「美餐时间」\n"
+                    "## 现在的界面\n"
+                    "程序判断的界面类型:tea_break\n"
+                ),
+            )
+            _, args = sm.decide(v)
+            act = args["actions"][0]
+            self.assertEqual(act["type"], "click")
+            self.assertEqual(act["mark"], 8)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

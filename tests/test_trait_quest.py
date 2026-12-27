@@ -796,9 +796,32 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             )
             engine.reset_machine(cfg=cfg, progress=store)
             prompt = engine.build_llm_quest_prompt()
-            self.assertIn("小小巨人 5 档", prompt)
-            self.assertNotIn("少女乐队 4 档", prompt)
+            self.assertIn("小小巨人 5档", prompt)
+            self.assertIn("成员:[", prompt)
+            self.assertIn("2/3 位面或残局接管", prompt)
+            self.assertNotIn("少女乐队 4档", prompt)
             self.assertIn("进度 1/2", prompt)
+
+            raw_sys = (
+                "你在自主游玩。目标是通关,并尽量少掉血。\n\n"
+                "## 你看到的内容\n\n"
+                "经 MCP 接入的外部 agent 保留整局对话。\n\n"
+                "## 查资料\n"
+                "- guides:查攻略\n"
+                "- guide:全文\n"
+                "- memory:查经验\n"
+                "- trait:查羁绊\n\n"
+                "攻略是玩家实战分享的完整阵容。...\n\n"
+                "## 攻略目录\n\n同一主 C 的排在一起。\n\n(攻略没有开启)\n\n"
+                "## 规则卡\n规则正文"
+            )
+            opt = engine.optimize_system_for_trait_quest(raw_sys, prompt, use_guides=False, use_memories=False)
+            self.assertLess(opt.index("本局核心目标"), opt.index("## 你看到的内容"))
+            self.assertNotIn("经 MCP 接入的外部 agent", opt)
+            self.assertNotIn("(攻略没有开启)", opt)
+            self.assertNotIn("- guides:", opt)
+            self.assertNotIn("- memory:", opt)
+            self.assertIn("- trait:查羁绊", opt)
 
 
 if __name__ == "__main__":

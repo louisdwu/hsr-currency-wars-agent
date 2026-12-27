@@ -261,7 +261,7 @@ def mark_abandoned() -> None:
 
 
 def build_llm_quest_prompt() -> str:
-    """为 LLM 模型生成当前未完成羁绊任务的目标说明（拼在系统提示词末尾）。"""
+    """为 LLM 模型生成当前未完成羁绊任务的目标说明（配合 session.py 置顶注入系统提示词）。"""
     from .catalog import get_trait_playbook, get_trait_spec
 
     with _LOCK:
@@ -272,36 +272,83 @@ def build_llm_quest_prompt() -> str:
         return ""
 
     lines = [
-        f"## 本局附加目标：羁绊链路任务（进度 {snap['done']}/{snap['total']}）",
-        "本局必须在 A6 及以上职级 **通关整局**，并尽量在结算时激活以下 **未完成羁绊任务中的至少一项**（达成任一项且通关即计为完成）：",
+        f"## 本局核心目标：羁绊链路任务（进度 {snap['done']}/{snap['total']}）",
+        "本局必须在 **A6 及以上职级通关整局**，并尽量在结算时激活以下 **未完成羁绊任务中的至少一项**（达成任一项且通关即计为完成）：",
     ]
     for t in unfinished:
         spec = get_trait_spec(t.trait)
         pb = get_trait_playbook(t.trait)
-        parts: list[str] = [f"- **{t.trait} {t.count} 档**"]
+        parts: list[str] = [f"- **{t.trait} {t.count}档**"]
         if spec and spec.emblem:
             rec = "/".join(f"{a}+{b}" for a, b in spec.emblem_recipes[:2])
-            parts.append(f"星徽：{spec.emblem}" + (f"({rec})" if rec else ""))
+            parts.append(f"星徽:{spec.emblem}" + (f"({rec})" if rec else ""))
         if pb.carries:
-            parts.append(f"主C：{'、'.join(pb.carries[:2])}")
+            parts.append(f"主C:{'、'.join(pb.carries[:2])}")
         if pb.equip_recipes:
             eqs = "、".join(r[0] for r in pb.equip_recipes[:3])
-            parts.append(f"核心装：{eqs}")
+            parts.append(f"核心装:{eqs}")
         if pb.roll_level_override is not None:
-            parts.append(f"推荐搜牌等级：{pb.roll_level_override}级")
+            parts.append(f"搜牌:{pb.roll_level_override}级")
         if pb.preferred_fillers:
-            parts.append(f"常用挂件：{'、'.join(pb.preferred_fillers[:3])}")
-        lines.append("；".join(parts))
+            parts.append(f"挂件:{'、'.join(pb.preferred_fillers[:3])}")
+        if spec and spec.members:
+            pos_map = {"前台": "前", "后台": "后", "前后台": "双"}
+            mem_txt = "、".join(f"{m.name}({m.cost}{pos_map.get(m.position, '')})" for m in spec.members)
+            parts.append(f"成员:[{mem_txt}]")
+        lines.append(" | ".join(parts))
 
     lines.extend(
         [
-            "### 决策优先级",
-            "1. 开局（1 位面）根据投资环境、投资策略、星徽与发牌，尽快从上述未完成项里锁定最顺的一项；不要去凑已经完成或不在清单里的主羁绊。",
-            "2. 凑齐目标人数只是前提，**通关整局** 才是结算生效条件：血量紧张或战力不足时，先合装备、升星、上强力挂件稳住连胜/血线，再补齐最后 1~2 人。",
-            "3. 有目标羁绊星徽或星徽合成材料时优先留给目标星徽，避免误合成无关装备。",
+            "### 开局与残局接管原则",
+            "1. **1 位面开局**：按投资环境、投资策略、星徽与发牌尽快从上述未完成项中锁定 1 个最顺的目标，不要凑已完成或清单外的主羁绊。",
+            "2. **2/3 位面或残局接管**：优先评估场上**距离目标人数最近（差 1~2 人）且血量撑得住**的未完成羁绊，直接补齐最后一两人；不要在 2-5 之后推倒重来，也不要留无关低费打工卡占格子/卡人口。",
+            "3. **通关是结算生效前提**：血量低于 35 或连败时，先合核心输出/生存装、升星主力、上强力前排/治疗挂件稳血，再凑最后 1~2 人。",
+            "4. **站位与装备纠错**：接管时先检查每名角色是否站在有效区（`前` 站前台、`后` 站后台），输出主 C 是否拿到主角光环/核心装备/增益地格；有目标星徽或合成材料（如红/蓝钻）时优先留给目标星徽。",
+            "### 调用节奏",
+            "- 尽量把相互独立的 `buy` / `sell` / `move` / `compose` / `equip` 合并到同一次 `act` 里执行，减少往返次数（如用名字 `compose` / `equip` 可直接合批）。",
+            "- 上面已列出各目标羁绊的成员、星徽配方与核心装，不要重复 `lookup trait` 查同一信息；锁死目标后把当前目标和还差谁简短记进 `run_notes`。",
         ]
     )
     return "\n".join(lines)
+
+
+def optimize_system_for_trait_quest(
+    system: str,
+    quest_prompt: str,
+    *,
+    use_guides: bool = False,
+    use_memories: bool = False,
+) -> str:
+    """将羁绊任务目标置顶，并裁掉对当前内置 LLM trait_quest 运行无效的提示词噪音。"""
+    if not quest_prompt.strip():
+        return system
+    out = system
+    # 1) 统一开头一句话目标，避免与末尾附加目标打架
+    out = out.replace(
+        "目标是通关,并尽量少掉血。",
+        "目标是:**在 A6 及以上职级通关整局,并激活至少一项下方未完成的羁绊任务。**",
+        1,
+    )
+    # 2) 移除仅针对外部 MCP agent 的段落
+    out = re.sub(r"\n经 MCP 接入的外部 agent[^\n]*\n", "\n", out)
+    # 3) 攻略关闭时去掉空的攻略目录和冗长攻略 lookup 说明
+    if not use_guides:
+        out = re.sub(r"- guides:[^\n]*\n", "", out)
+        out = re.sub(r"- guide:[^\n]*\n", "", out)
+        out = re.sub(r"- equipment:[^\n]*\n", "", out)
+        out = re.sub(r"攻略是玩家实战分享的完整阵容。[\s\S]*?(?=\n## )", "", out)
+        out = re.sub(r"## 攻略目录\s*\n+同一主 C 的排在一起。\s*\n+\(攻略没有开启\)\s*\n*", "", out)
+    # 4) 记忆关闭时去掉无用的 memory lookup 说明
+    if not use_memories:
+        out = re.sub(r"- memory:[^\n]*\n", "", out)
+    # 5) 把核心任务说明置顶（紧跟角色定位首段，在「## 你看到的内容」之前）
+    marker = "## 你看到的内容"
+    if marker in out:
+        head, tail = out.split(marker, 1)
+        out = f"{head.rstrip()}\n\n{quest_prompt.strip()}\n\n{marker}{tail}"
+    else:
+        out = f"{quest_prompt.strip()}\n\n{out}"
+    return re.sub(r"\n{3,}", "\n\n", out)
 
 
 def get_status() -> dict[str, Any]:

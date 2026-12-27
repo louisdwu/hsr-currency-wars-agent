@@ -85,26 +85,23 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                  guide: str | None = None, trait_quest: bool = False, log=print) -> tuple[Runner, Path]:
     eps = endpoints(cfg, model, effort)
     endpoint = eps["default"]
-    if trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest"):
-        from ..trait_quest.engine import build_llm_quest_prompt
-
-        quest_prompt = build_llm_quest_prompt()
-        if quest_prompt:
-            updated = {}
-            for role, ep in eps.items():
-                if role == "navigator":
-                    updated[role] = ep
-                else:
-                    merged = f"{ep.extra_prompt.strip()}\n\n{quest_prompt}" if ep.extra_prompt.strip() else quest_prompt
-                    updated[role] = ep.model_copy(update={"extra_prompt": merged})
-            eps = updated
-            endpoint = eps["default"]
     memory_store = MemoryStore() if cfg.agent.use_memories else None
     memories = [m for m, _ in memory_store.all()] if memory_store is not None else []
     guides = load_guides() if cfg.agent.use_guides else None
     assigned = find_guide(guide, guides) if guide else None
     index = NameIndex(paths.knowledge_db(), guide_stats=cfg.agent.use_guides)
     brain = ScreenAgent(eps, index, memories, load_rules(paths.root() / "knowledge" / "rules.md"), guides, assigned)
+    if trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest"):
+        from ..trait_quest.engine import build_llm_quest_prompt, optimize_system_for_trait_quest
+
+        quest_prompt = build_llm_quest_prompt()
+        if quest_prompt:
+            brain.system = optimize_system_for_trait_quest(
+                brain.system,
+                quest_prompt,
+                use_guides=cfg.agent.use_guides,
+                use_memories=cfg.agent.use_memories,
+            )
     # 目录名只留字母数字和 . - _(档案名可能带空格,对局记录接口不认)
     run_dir = paths.runs_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}_{re.sub(r'[^\w.-]+', '-', endpoint.name)}"
     trace = Trace(run_dir)

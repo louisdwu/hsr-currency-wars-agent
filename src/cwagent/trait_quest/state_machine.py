@@ -24,8 +24,8 @@ from .catalog import (
 from .config import QuestTarget, TraitQuestConfig
 from .progress import QuestProgressStore
 
-BLACK_MARKET_CLOSE = (0.946, 0.056)
-SPOTLIGHT_INFO_CLOSE = (0.946, 0.056)
+BLACK_MARKET_CLOSE = (0.006, 0.011)
+SPOTLIGHT_INFO_CLOSE = (0.970, 0.060)
 ABANDON_CONFIRM_POINT = (0.51, 0.687)
 
 # 主角光环选择界面实测坐标（与 jade_farm.state_machine / orchestrator.screens 一致）

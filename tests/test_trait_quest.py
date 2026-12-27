@@ -642,6 +642,24 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(args_claim["actions"][0]["type"], "click")
             self.assertEqual(args_claim["actions"][0]["mark"], 4)
 
+    def test_rail_shop_and_spotlight_info_close_coords_match_verified(self) -> None:
+        from cwagent.trait_quest import state_machine as tq_sm
+
+        self.assertEqual(tq_sm.BLACK_MARKET_CLOSE, (0.006, 0.011))
+        self.assertEqual(tq_sm.SPOTLIGHT_INFO_CLOSE, (0.970, 0.060))
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp)
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:rail_shop\n"
+                "## 截图标号\n"
+                "1=星穹列车，跃迁！\n"
+            )
+            _, args = sm.decide(v)
+            act = args["actions"][0]
+            self.assertEqual(act["type"], "click")
+            self.assertEqual((act["x"], act["y"]), (0.006, 0.011))
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

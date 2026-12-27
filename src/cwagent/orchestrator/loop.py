@@ -2192,17 +2192,24 @@ class Runner:
             case "rail_shop":
                 node = self._node or ""
                 self._rail[node] = self._rail.get(node, 0) + 1
-                if self._rail[node] > RAIL_STEPS:
-                    x, y = CLOSE_CORNER
-                    return [Action(type="click", x=x, y=y, reason="开拓商店停留太久,关掉")]
                 launch = find(boxes, "星穹列车")
                 if launch is not None and node not in self._rail_launched:
                     # 星穹列车的价格是 0 时免费启动,启动后才有商品目录(M7A)
-                    price = re.sub(r"\D", "", read_crop(image, self.ocr, (0.580, 0.330, 0.025, 0.045)))
+                    price = re.sub(r"\D", "", read_crop(image, self.ocr, (0.560, 0.320, 0.060, 0.065))) if image is not None else ""
+                    if price != "0" and any(
+                        re.sub(r"\D", "", b.text) == "0"
+                        and 0 < float(b.x) - float(launch.x) < 0.12
+                        and abs(float(b.y) - float(launch.y)) < 0.03
+                        for b in boxes
+                    ):
+                        price = "0"
                     if price == "0":
                         self._rail_launched.add(node)
                         return [Action(type="click", x=float(launch.x), y=float(launch.y),
                                        reason="免费启动星穹列车")]
+                if self._rail[node] > RAIL_STEPS:
+                    x, y = CLOSE_CORNER
+                    return [Action(type="click", x=x, y=y, reason="开拓商店停留太久,关掉")]
             case "prepare":
                 if self._ready_at and time.monotonic() - self._ready_at < READY_SECONDS:
                     return [Action(type="wait", seconds=1.5, reason="等待出战过场结束")]

@@ -235,6 +235,82 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(act["type"], "move")
             self.assertEqual((act["zone"], act["index"], act["to_zone"], act["to_index"]), ("bench", 1, "back", 2))
 
+    def test_prepare_skips_basic_simple_equipment_categories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 2-2,小队生命 80,金币 10,等级 3,经验 0/4,上场 3/3\n"
+                "- 前台:1号 星期日 1星(2费、前后台) (0.410,0.451);2号 那刻夏 1星(1费、前台) (0.470,0.451)\n"
+                "- 后台:1号 刻律德菈 1星(1费、后台) (0.322,0.638)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+                "装备栏(右上角):1号 量产型装甲(简易装备) (0.961,0.230);2号 和平手枪(简易装备) (0.961,0.300)\n"
+            )
+            _, args = sm.decide(v)
+            self.assertNotEqual(args["actions"][0]["type"], "equip")
+
+    def test_environment_choice_confirm_grey_delta_and_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),))
+            msgs = [
+                {
+                    "role": "user",
+                    "content": (
+                        "## 当前界面\n"
+                        "程序判断的界面类型:environment_choice\n"
+                        "「确认」按钮现在是灰色的(还没选够,点了没用):先选中选项再确认。\n"
+                        "## 条目说明\n"
+                        "- [投资环境] 连击概念股:开局获得连击角色\n"
+                        "## 截图标号\n"
+                        "1=连击概念股;2=确认\n"
+                    ),
+                },
+                {
+                    "role": "tool",
+                    "content": (
+                        "## 现在的界面\n"
+                        "程序判断的界面类型:environment_choice\n"
+                        "(相比上一轮已移除:「确认」按钮现在是灰色的)\n"
+                        "(和上一轮相同,没再列出:截图标号)\n"
+                    ),
+                },
+            ]
+            # 第一次先选卡片
+            sm.decide(parse_messages(msgs[:1]))
+            # 移除灰色提示后应点确认
+            v2 = parse_messages(msgs)
+            self.assertFalse(v2.confirm_grey)
+            _, args2 = sm.decide(v2)
+            self.assertEqual(args2["actions"][0]["mark"], 2)
+            # 再次收到不含「已移除」的同界面增量时，不应误判为灰置重选卡片
+            msgs.append(
+                {
+                    "role": "tool",
+                    "content": (
+                        "## 现在的界面\n"
+                        "程序判断的界面类型:environment_choice\n"
+                        "(和上一轮相同,没再列出:截图标号)\n"
+                    ),
+                }
+            )
+            v3 = parse_messages(msgs)
+            self.assertFalse(v3.confirm_grey)
+            _, args3 = sm.decide(v3)
+            self.assertEqual(args3["actions"][0]["type"], "wait")
+
+    def test_residual_screens_do_not_pause(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp)
+            for screen, extra, expect_type in (
+                ("mode_select", "## 截图标号\n1=标准博弈\n", "click"),
+                ("mode_resume", "## 截图标号\n1=继续进度\n", "click"),
+                ("spotlight_replace", "## 截图标号\n1=确认;2=取消\n", "click"),
+            ):
+                v = _msg(f"## 当前界面\n程序判断的界面类型:{screen}\n{extra}")
+                _, args = sm.decide(v)
+                self.assertEqual(args["actions"][0]["type"], expect_type, screen)
+
     def test_engine_record_result_and_all_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = TraitQuestConfig(

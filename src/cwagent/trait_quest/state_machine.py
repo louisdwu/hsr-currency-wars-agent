@@ -338,6 +338,9 @@ class TraitQuestStateMachine:
 
     def _handle_environment_choice(self, view: GameView) -> dict[str, Any]:
         confirm_mark = view.mark_of(r"^确认$|^确认选择$")
+        if self.ctx.pending_portal_confirm:
+            self.ctx.pending_portal_confirm = False
+            return {"actions": [{"type": "wait", "seconds": 1.0, "reason": f"等待投资环境确认切换：{self.ctx.pending_portal_pick}"}]}
         if self.ctx.pending_portal_pick and not view.confirm_grey:
             self.ctx.pending_portal_confirm = True
             if confirm_mark is not None:
@@ -746,7 +749,7 @@ class TraitQuestStateMachine:
             if _norm_eq(e.name) not in {_norm_eq(x) for x in NON_COMBAT_ITEMS}
             and _norm_eq(e.name) not in reserved
             and not _is_emblem_name(e.name)
-            and e.category not in ("简易", "基础")
+            and not any(k in (e.category or "") for k in ("简易", "基础"))
         ]
         if combat_items and (len(combat_items) >= 2 or view.plane >= 2):
             target_board = [u for u in board if u.name and is_member_of(u.name, target.trait)]
@@ -1044,12 +1047,22 @@ class TraitQuestStateMachine:
             m = view.mark_of(r"开始|进入|标准博弈|货币战争")
             if m is not None:
                 return {"actions": [{"type": "click", "mark": m, "reason": "从主页进入货币战争"}]}
+        if view.screen == "mode_select":
+            m_std = view.mark_of(r"^标准博弈$")
+            actions: list[dict[str, Any]] = []
+            if m_std is not None:
+                actions.append({"type": "click", "mark": m_std, "reason": "选择标准博弈模式"})
+            else:
+                actions.append({"type": "click_text", "text": "标准博弈", "reason": "选择标准博弈模式"})
+            actions.append({"type": "click_text", "text": "进入标准博弈", "reason": "进入标准博弈"})
+            return {"actions": actions}
         if view.screen == "mode_resume":
             if self.ctx.want_restart and self.cfg.auto_restart:
                 return self._request_restart(view, self.ctx.restart_reason or "重新开局")
-            m = view.mark_of(r"继续")
+            m = view.mark_of(r"继续进度|继续")
             if m is not None:
                 return {"actions": [{"type": "click", "mark": m, "reason": "继续当前对局"}]}
+            return {"actions": [{"type": "click_text", "text": "继续进度", "reason": "继续当前对局"}]}
         if view.screen == "abandon_confirm":
             if self.ctx.want_restart and self.cfg.auto_restart:
                 self.ctx.restarts_used += 1
@@ -1060,7 +1073,10 @@ class TraitQuestStateMachine:
         if view.screen == "spotlight_info":
             return {"actions": [{"type": "click", "x": SPOTLIGHT_INFO_CLOSE[0], "y": SPOTLIGHT_INFO_CLOSE[1], "reason": "关闭主角光环与奇遇详情"}]}
         if view.screen == "spotlight_replace":
-            return {"actions": [{"type": "click", "mark": view.mark_of(r"取消"), "reason": "保留当前主角光环"}]} if view.mark_of(r"取消") else self._pause("出现替换主角光环弹窗，已暂停")
+            m_cancel = view.mark_of(r"取消|保留")
+            if m_cancel is not None:
+                return {"actions": [{"type": "click", "mark": m_cancel, "reason": "保留当前主角光环"}]}
+            return {"actions": [{"type": "click_text", "text": "取消", "reason": "保留当前主角光环"}]}
         return self._pause(f"未识别或未适配界面 `{view.screen or 'unknown'}`，暂停保留现场")
 
     def _wrap_decision(self, view: GameView, res: dict[str, Any]) -> dict[str, Any]:

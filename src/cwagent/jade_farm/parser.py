@@ -750,24 +750,6 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         if m_pr2:
             view.portal_refresh_left = int(m_pr2.group(1))
 
-    # 灰置确认按钮：从本轮判断，若本轮提示「和上一轮相同,没再列出」且未在「相比上一轮已移除」中移除则沿用
-    confirm_grey_re = re.compile(r"「(?:确认|选择|确认选择)」按钮现在是灰色的")
-    removed_line = ""
-    for line in latest_text.splitlines():
-        if line.startswith("(相比上一轮已移除:"):
-            removed_line += line
-    if removed_line and confirm_grey_re.search(removed_line):
-        # 上一轮的「确认灰色」提示已被移除，说明确认按钮现已激活
-        view.confirm_grey = False
-    elif confirm_grey_re.search(latest_text):
-        view.confirm_grey = True
-    elif (
-        "没再列出" in latest_text
-        and not re.search(r"(确认|选择).*灰", removed_line)
-        and confirm_grey_re.search(full_text)
-    ):
-        view.confirm_grey = True
-
     # 同一界面内的多轮 delta 合并：按旧→新应用 HUD/站位/商店/装备/道具，避免 view_delta 省略导致前台/后台被清空
     same_screen_chunks: list[str] = []
     for chunk in reversed(state_chunks):
@@ -776,6 +758,28 @@ def parse_messages(messages: list[dict[str, Any]]) -> GameView:
         if sc and view.screen and sc != view.screen:
             break
         same_screen_chunks.append(block)
+
+    # 灰置确认按钮：仅在同界面内从新到旧查找，避免更早轮次的「灰色的」在已移除后被重新翻回 True
+    confirm_grey_re = re.compile(r"「(?:确认|选择|确认选择)」按钮现在是灰色的")
+    for idx, block in enumerate(same_screen_chunks):
+        removed_line = ""
+        other_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("(相比上一轮已移除:"):
+                removed_line += line
+            else:
+                other_lines.append(line)
+        other_text = "\n".join(other_lines)
+        if removed_line and re.search(r"(?:确认|选择).*灰", removed_line):
+            view.confirm_grey = False
+            break
+        if confirm_grey_re.search(other_text):
+            view.confirm_grey = True
+            break
+        if idx == 0 and "没再列出" not in block:
+            view.confirm_grey = False
+            break
+
     for block in reversed(same_screen_chunks):
         _parse_hud_and_zones(block, view)
         rem = re.search(r"\(相比上一轮已移除:([^)]*)\)", block)

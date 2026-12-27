@@ -552,11 +552,18 @@ class ScreenAgent:
         与开场一致:不展开来自界面文字(商店卡面)的羁绊全文。"""
         found = [e for e in self._link_for_screen([b.text for b in boxes] + (names or []), episode.screen)
                  if e.kind != "traits" and self._entry_key(e) not in episode.seen]
+        compact = bool(getattr(self.endpoint(episode.role), "compact_context", False))
         if episode.book is not None:
             for e in found:
-                episode.book.add_entry(self._entry_key(e), format_entities([e]))
+                entry_text = self._brief_role_entry(e) if (compact and e.kind == "roles") else format_entities([e])
+                episode.book.add_entry(self._entry_key(e), entry_text)
         episode.seen.update(self._entry_key(e) for e in found)
-        return (format_entities(found) if found else ""), {e.name for e in found}
+        if not found:
+            return "", set()
+        if compact:
+            lines = [self._brief_role_entry(e) if e.kind == "roles" else format_entity(e) for e in found[:40]]
+            return "\n".join(lines), {e.name for e in found}
+        return format_entities(found), {e.name for e in found}
 
     @staticmethod
     def _brief_role_entry(e) -> str:

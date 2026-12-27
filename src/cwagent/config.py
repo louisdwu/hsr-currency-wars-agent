@@ -73,6 +73,9 @@ class ModelProfile(BaseModel):
     tool_mode: Literal["native", "json"] = "native"
     timeout_seconds: float = Field(default=300, gt=0)
     extra_prompt: str = Field(default="", max_length=4000)   # 接在系统提示词末尾(如要 DeepSeek 用中文思考)
+    compact_context: bool = False                            # 精简上下文模式：面向 16K 显存预算的本地引擎
+    image_max_size: tuple[int, int] | None = None            # 标号图缩放上限，如 [960, 540]；为空维持默认 (1280, 720)
+    image_quality: int | None = Field(default=None, ge=20, le=95)  # 标号图 JPEG 质量；为空维持默认 70
 
     _name = field_validator("name")(classmethod(lambda cls, v: _check_name(v)))
 
@@ -119,6 +122,9 @@ class ModelEndpoint(BaseModel):
     timeout_seconds: float = 300
     anthropic_version: str = DEFAULT_ANTHROPIC_VERSION
     extra_prompt: str = ""
+    compact_context: bool = False
+    image_max_size: tuple[int, int] | None = None
+    image_quality: int | None = None
     session_id: str = Field(default_factory=lambda: str(uuid4()), exclude=True)
 
     @classmethod
@@ -132,6 +138,9 @@ class ModelEndpoint(BaseModel):
             reasoning_effort=profile.reasoning_effort,
             tool_mode=profile.tool_mode, timeout_seconds=profile.timeout_seconds,
             anthropic_version=provider.anthropic_version, extra_prompt=profile.extra_prompt,
+            compact_context=profile.compact_context,
+            image_max_size=profile.image_max_size,
+            image_quality=profile.image_quality,
         )
 
     def with_prompt(self, system: str) -> str:

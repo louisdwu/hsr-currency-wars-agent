@@ -2358,7 +2358,12 @@ class Runner:
         - 商店卡、补给、所挂攻略最终阵容里的角色 → full(两面数值);
         - 场上前台角色 → front;场上后台角色 → back;
         - 备战席其余角色 → brief(一句)。"""
+        endpoint = getattr(self.brain, "endpoint", None)
+        profile = endpoint("tactical") if endpoint else None
+        compact = bool(getattr(profile, "compact_context", False))
         if screen != "prepare":
+            if compact and names:
+                return {n: "brief" for n in names if n and not n.startswith("道具")}, None
             return {}, None
         levels: dict[str, str] = {}
         field_roles: set[str] = set()
@@ -2366,21 +2371,23 @@ class Runner:
             if not s.name or s.name.startswith("道具"):
                 continue
             if s.zone == "front":
-                levels[s.name] = "front"
+                levels[s.name] = "brief" if compact else "front"
                 field_roles.add(s.name)
             elif s.zone == "back":
-                if levels.get(s.name) != "front":
+                if compact:
+                    levels[s.name] = "brief"
+                elif levels.get(s.name) != "front":
                     levels[s.name] = "back"
                 field_roles.add(s.name)
             elif s.zone == "bench" and s.name not in levels:
                 levels[s.name] = "brief"
-        # 商店卡和所挂攻略最终阵容里的角色发 full 数值版(优先级高于 front/back/brief)
+        # compact_context 模式下商店卡与攻略角色也发 brief（费用/站位/定位/羁绊），避免击穿 16K 显存预算；需要数值可 lookup role
         for n in self._shop_names:
             if n:
-                levels[n] = "full"
+                levels[n] = "brief" if compact else "full"
         for n in (self._guide.final_names if self._guide is not None else ()):
             if n:
-                levels[n] = "full"
+                levels[n] = "brief" if compact else "full"
         return levels, field_roles
 
     @measured("hints")
@@ -2729,10 +2736,15 @@ class Runner:
 
     @measured("marks")
     def _set_vision(self, ep: Episode, step: int, screen: str, image: Image.Image, boxes, record) -> None:
+        endpoint = getattr(self.brain, "endpoint", None)
+        profile = endpoint(ep.role) if endpoint else None
+        max_size = getattr(profile, "image_max_size", None) or (1280, 720)
+        quality = getattr(profile, "image_quality", None) or 70
         picture, marks = annotate(image, boxes, screen=screen, shop_open=self.prepare.shop_now(boxes),
                                   equipment=(record.get("state") or {}).get("equipment"),
                                   equipment_top=self.equipment_reader.top if self.equipment_reader is not None else ROW_Y,
-                                  items=self._items if screen == "prepare" else None)
+                                  items=self._items if screen == "prepare" else None,
+                                  max_size=max_size, quality=quality)
         self._vision_marks = {m.id: m for m in marks}
         ep.images = [picture]
         ep.annotation = legend(marks)

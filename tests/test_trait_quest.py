@@ -823,6 +823,20 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertNotIn("- memory:", opt)
             self.assertIn("- trait:查羁绊", opt)
 
+            # compact=True 时替换长规则卡并包含精简上下文与 3 件装备上限提醒
+            long_sys = raw_sys + "\n超长规则段落" * 800
+            opt_c = engine.optimize_system_for_trait_quest(
+                long_sys,
+                engine.build_llm_quest_prompt(compact=True),
+                use_guides=False,
+                use_memories=False,
+                compact=True,
+            )
+            self.assertIn("最多装3件装备", opt_c)
+            self.assertIn("精简上下文已开启", opt_c)
+            self.assertNotIn("超长规则段落", opt_c)
+            self.assertLess(len(opt_c), len(long_sys))
+
 
 if __name__ == "__main__":
     unittest.main()

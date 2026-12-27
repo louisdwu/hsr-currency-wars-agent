@@ -104,7 +104,8 @@ def crosses(image: Image.Image) -> list[tuple[float, float]]:
 
 def annotate(image: Image.Image, boxes: list[TextBox], *, screen: str, shop_open: bool = False,
              equipment: list | None = None, equipment_top: int = ROW_Y,
-             items: list | None = None) -> tuple[ImageInput, list[Mark]]:
+             items: list | None = None, max_size: tuple[int, int] | None = (1280, 720),
+             quality: int = 70) -> tuple[ImageInput, list[Mark]]:
     marks: list[Mark] = []
     taken = 0      # 用掉的编号:被挡住的东西也占着号,商店开合时后面的编号不变
 
@@ -172,7 +173,7 @@ def annotate(image: Image.Image, boxes: list[TextBox], *, screen: str, shop_open
         if len(marks) < 100:
             add(x, y, "关闭图标", 0.02, 0.035, "left")
     img = image.convert("RGB").copy()
-    img.thumbnail((1280, 720))
+    img.thumbnail(max_size or (1280, 720))
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default(size=15)
     for m in marks:
@@ -184,7 +185,7 @@ def annotate(image: Image.Image, boxes: list[TextBox], *, screen: str, shop_open
         if m.side == "above":   # 落点上没有文字、格子可参照时才画黄点
             x, y = round(m.x * img.width), round(m.y * img.height)
             draw.ellipse((x - 2, y - 2, x + 2, y + 2), fill="#FFFF00")
-    return ImageInput.from_pil(img, label="当前界面(标号)", max_size=None), marks
+    return ImageInput.from_pil(img, label="当前界面(标号)", max_size=None, quality=quality), marks
 
 
 LABEL_H = 19

@@ -260,7 +260,13 @@ def mark_abandoned() -> None:
         _MACHINE.ctx.reset_run(keep_restarts=True, reason=f"abandoned:{reason}")
 
 
-def build_llm_quest_prompt() -> str:
+def load_compact_rules() -> str:
+    """加载面向 16K 显存预算本地模型的高密度精简规则卡。"""
+    p = Path(__file__).parent / "compact_rules.md"
+    return p.read_text(encoding="utf-8").strip() if p.exists() else ""
+
+
+def build_llm_quest_prompt(*, compact: bool = False) -> str:
     """为 LLM 模型生成当前未完成羁绊任务的目标说明（配合 session.py 置顶注入系统提示词）。"""
     from .catalog import get_trait_playbook, get_trait_spec
 
@@ -300,15 +306,18 @@ def build_llm_quest_prompt() -> str:
     lines.extend(
         [
             "### 开局与残局接管原则",
-            "1. **1 位面开局**：按投资环境、投资策略、星徽与发牌尽快从上述未完成项中锁定 1 个最顺的目标，不要凑已完成或清单外的主羁绊。",
-            "2. **2/3 位面或残局接管**：优先评估场上**距离目标人数最近（差 1~2 人）且血量撑得住**的未完成羁绊，直接补齐最后一两人；不要在 2-5 之后推倒重来，也不要留无关低费打工卡占格子/卡人口。",
-            "3. **通关是结算生效前提**：血量低于 35 或连败时，先合核心输出/生存装、升星主力、上强力前排/治疗挂件稳血，再凑最后 1~2 人。",
-            "4. **站位与装备纠错**：接管时先检查每名角色是否站在有效区（`前` 站前台、`后` 站后台），输出主 C 是否拿到主角光环/核心装备/增益地格；有目标星徽或合成材料（如红/蓝钻）时优先留给目标星徽。",
-            "### 调用节奏",
-            "- 尽量把相互独立的 `buy` / `sell` / `move` / `compose` / `equip` 合并到同一次 `act` 里执行，减少往返次数（如用名字 `compose` / `equip` 可直接合批）。",
-            "- 上面已列出各目标羁绊的成员、星徽配方与核心装，不要重复 `lookup trait` 查同一信息；锁死目标后把当前目标和还差谁简短记进 `run_notes`。",
+            "1. **1 位面开局**：按投资环境、投资策略、星徽与发牌尽快锁定 1 个最顺的未完成目标，不要凑已完成或清单外的主羁绊。",
+            "2. **2/3 位面或残局接管**：优先补场上**距离目标人数最近（差 1~2 人）且血量撑得住**的未完成羁绊；不在 2-5 后推倒重来，不留无关低费打工卡占格/卡人口。",
+            "3. **通关优先**：血量<35 或连败时，先合装备、升星、上强力前排/治疗稳血，再凑最后 1~2 人。",
+            "4. **站位与装备纠错**：`前` 站前台、`后` 站后台；每个角色**最多装 3 件装备**，穿戴前先确认目标未满格；星徽材料（红/蓝钻）优先留给目标星徽。",
+            "### 调用与输出节奏",
+            "- 尽量把独立的 `buy` / `sell` / `move` / `compose` / `equip` 合并到一次 `act`（用名字操作不受装备栏重排影响）。",
+            "- **思考与 `analysis` 保持精炼（≤120 字直给结论与依据）**，`reason` 写短句，不复述已知面板数字。",
+            "- 上表已给出目标成员、星徽配方与核心装，勿重复 `lookup trait`；锁死目标后把当前目标和差谁记进 `run_notes`。",
         ]
     )
+    if compact:
+        lines.append("- **精简上下文已开启**：`条目说明` 默认仅列费用/站位/定位/羁绊以控制显存预算；确需看某张关键卡技能数值时再按需调用 `lookup role`。")
     return "\n".join(lines)
 
 
@@ -318,6 +327,7 @@ def optimize_system_for_trait_quest(
     *,
     use_guides: bool = False,
     use_memories: bool = False,
+    compact: bool = False,
 ) -> str:
     """将羁绊任务目标置顶，并裁掉对当前内置 LLM trait_quest 运行无效的提示词噪音。"""
     if not quest_prompt.strip():
@@ -341,7 +351,13 @@ def optimize_system_for_trait_quest(
     # 4) 记忆关闭时去掉无用的 memory lookup 说明
     if not use_memories:
         out = re.sub(r"- memory:[^\n]*\n", "", out)
-    # 5) 把核心任务说明置顶（紧跟角色定位首段，在「## 你看到的内容」之前）
+    # 5) compact 模式（面向 16K 显存预算的本地引擎）：用高密度精简规则卡替代 30KB 完整 rules.md
+    if compact and "## 规则卡" in out:
+        compact_rules = load_compact_rules()
+        if compact_rules:
+            head, _ = out.split("## 规则卡", 1)
+            out = f"{head.rstrip()}\n\n## 规则卡\n\n{compact_rules}"
+    # 6) 把核心任务说明置顶（紧跟角色定位首段，在「## 你看到的内容」之前）
     marker = "## 你看到的内容"
     if marker in out:
         head, tail = out.split(marker, 1)

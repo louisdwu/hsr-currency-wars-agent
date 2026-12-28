@@ -223,8 +223,15 @@ class Ocr:
         now = time.monotonic()
         if now < self._remote_skip_until:
             return None
+        send_img = image
+        if use_det and max(image.size) > 1920:
+            scale = 1920.0 / float(max(image.size))
+            send_img = image.resize(
+                (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+                Image.BILINEAR,
+            )
         buf = io.BytesIO()
-        image.convert("RGB").save(buf, format="JPEG", quality=90)
+        send_img.convert("RGB").save(buf, format="JPEG", quality=85)
         req = urllib.request.Request(
             f"{self.remote_url}/ocr",
             data=buf.getvalue(),

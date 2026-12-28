@@ -444,3 +444,18 @@
   status: approved
   confidence: high
   source: 维护者(2026-12-27)实机复盘告知;已核实
+
+- id: m-20261228-heal6-anaxa
+  kind: 打法
+  title: 治疗 6 档配队:那刻夏(3 火力风暴潮)+ 刻律德菈凑 2 连击,不要强上 6 奶配孤立单核
+  content: |-
+    走 6 治疗(灵砂/娜塔莎/白露/罗刹/藿藿/风堇)时,单纯挂孤立单核输出不足。
+    推荐 8 人口成型:前台主 C 用那刻夏(带 3 个火力风暴潮,配方轮滑鞋+折叠小刀),
+    后台配刻律德菈凑 2 连击提供输出引擎,再补齐 6 治疗稳住生存和增伤。
+  triggers:
+    screens: [prepare]
+    traits: [治疗]
+  scope: [战略, 战术]
+  status: approved
+  confidence: high
+  source: 维护者(2026-12-28)实机指导;已写入 trait_quest 专精套路

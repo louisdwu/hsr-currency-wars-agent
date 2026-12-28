@@ -1910,6 +1910,15 @@ class Runner:
             if affixes:
                 self._plane_affixes[plane] = [name for name, _ in affixes]
                 self._macro_detail["affixes"] = [{"name": n, "desc": d} for n, d in affixes]
+                if self.trait_quest_mode and str(plane) == "1":
+                    from ..trait_quest.engine import get_machine
+
+                    cfg = get_machine().cfg
+                    for name, _ in affixes:
+                        if any(bad in name for bad in (cfg.banned_affixes or ())):
+                            self._llm_want_abandon = True
+                            self.log(f"trait_quest 位面 1 命中恶劣词条「{name}」，标记自动重开")
+                            break
                 self._refresh_knowledge()
             if affixes and affixes != self._affixes:
                 # 有的词条会左右全局方向(如「虚数熄火」不用虚数主 C、「能量逃逸」不用靠能量放大招的主 C,维护者举例)
@@ -2039,6 +2048,9 @@ class Runner:
             self._result_page, self._result_tries = None, 0
         if screen != "quit_dialog":
             self._quits = 0
+        if screen == "prepare" and self._llm_want_abandon:
+            record["note"] = "trait_quest 自动重开:按 Escape 唤出中断确认框"
+            return [Action(type="key", key="escape", reason=record["note"])]
         match screen:
             case "tap_continue":
                 # 提示文字的位置随界面变:奇遇伙伴的横幅提示在 y≈0.655,原来固定的 0.62 点不到,横幅一直挂着,
@@ -3279,7 +3291,11 @@ class Runner:
             if opts.stop.is_set():
                 return "stopped"
             if time.monotonic() - started - (self._held_s() - held) > opts.max_minutes * 60:   # 暂停的时间不算
-                return "timeout"
+                elapsed = time.monotonic() - started - (self._held_s() - held)
+                if self._node == "3-7" and elapsed <= (opts.max_minutes + 15) * 60:
+                    pass  # 3-7 最终首领战宽限 15 分钟，避免临门一脚被超时腰斩
+                else:
+                    return "timeout"
             try:
                 self._hold()
                 screen = self.step(n)

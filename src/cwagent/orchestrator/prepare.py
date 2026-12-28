@@ -583,7 +583,12 @@ class PrepareExecutor:
             return f"{text}:已经 {before} 级,没有买", True
         level, bought, spent, why = before, 0, 0, ""
         exp = self._exp(before) if a.level is not None else None
-        for _ in range(a.times or EXP_MAX_PRESSES):
+        max_presses = a.times or EXP_MAX_PRESSES
+        if a.level is not None and before is not None and exp is not None and a.level == before + 1:
+            need_exp = max(0, exp[1] - exp[0])
+            if need_exp > 0:
+                max_presses = min(max_presses, (need_exp + 3) // 4 + 1)
+        for _ in range(max_presses):
             gold = self._gold()
             cost = self.exp_price or EXP_PRICE
             if a.keep_gold is not None and (gold is None or gold - cost < a.keep_gold):
@@ -608,8 +613,12 @@ class PrepareExecutor:
             else:      # 金币读错了一次(2026-12-18 那局 1-7 买 5 次报「花 35 金」):不学这个价,按原价记
                 spent += cost
             if a.level is not None:
+                prev_level = level
                 level, exp = self._level_after_press(level, exp)
                 if level is not None and level >= a.level:
+                    break
+                if level is None and prev_level is not None:
+                    why = "升级后等级暂未读出,停止连买防止超支"
                     break
         self.sleep(0.8)   # 升级有动画,紧接着点商店会点不上(2026-11-14 实机)
         after = self._level()

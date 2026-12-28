@@ -358,6 +358,11 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             f"7. **开局恶劣 debuff 直接重开**：进入位面 1（尤其 `1-1`~`1-3`）时，若读到{'或'.join(ban_parts)}，"
             "直接调用 `{\"type\":\"key\",\"key\":\"escape\",\"reason\":\"开局恶劣 debuff，直接重开\"}` 放弃并结算重开，不要硬撑。"
         )
+    lines.append(
+        "8. **位面 2 无望止损重开**：进入位面 2 后（尤其 `2-3`~`2-7`），若判断本局明显无希望通关或凑齐任一未完成任务"
+        "（例如：血量过低 `< 30` 且战力崩盘/连败、或距所有未完成任务仍差 `≥ 3` 人且经济见底无成形主 C），"
+        "不要硬耗时间，直接调用 `{\"type\":\"key\",\"key\":\"escape\",\"reason\":\"位面 2 无望，止损重开\"}` 放弃并结算重开。"
+    )
     if has_guides:
         lines.extend(
             [

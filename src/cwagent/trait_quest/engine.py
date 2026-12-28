@@ -328,6 +328,11 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
                 parts.append(f"攻略:[{preview}{more}]")
             else:
                 parts.append(f"攻略:[无≥{min_match}{t.trait}专属攻略，勿硬套只顺带2人的攻略]")
+        if t.trait == "治疗":
+            parts.append(
+                "专精套路:6治疗+2连击(8人口)=那刻夏(前台主C,带3个火力风暴潮[轮滑鞋+折叠小刀])"
+                "+刻律德菈(后台)+灵砂/娜塔莎/白露/罗刹/藿藿/风堇;勿强上6奶配孤立单核(如单银狼)"
+            )
         lines.append(" | ".join(parts))
 
     lines.extend(

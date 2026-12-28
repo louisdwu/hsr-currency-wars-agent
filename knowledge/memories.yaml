@@ -454,7 +454,6 @@
     后台配刻律德菈凑 2 连击提供输出引擎,再补齐 6 治疗稳住生存和增伤。
   triggers:
     screens: [prepare]
-    traits: [治疗]
   scope: [战略, 战术]
   status: approved
   confidence: high

@@ -910,6 +910,42 @@ class TraitQuestStateMachineTests(unittest.TestCase):
                 ep = ModelEndpoint(name="t", format="openai")
                 self.assertIsInstance(ep.session_id, str)
 
+    def test_build_llm_quest_prompt_ranks_and_filters_guides_by_final_trait_count(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from cwagent.trait_quest import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            machine = self._make_sm(tmp, targets=(QuestTarget("治疗", 6), QuestTarget("群攻", 6)))
+            fake_guides = SimpleNamespace(
+                guides=[
+                    SimpleNamespace(
+                        code="G6",
+                        title="【1巡海游侠3小小巨人】特别的爱",
+                        traits=["群攻", "小小巨人"],
+                        stage_traits={"final": [{"name": "群攻", "count": 2}, {"name": "小小巨人", "count": 3}]},
+                    ),
+                    SimpleNamespace(
+                        code="G9",
+                        title="【1巡海游侠4群攻】核爆大黑塔",
+                        traits=["群攻", "巡海游侠"],
+                        stage_traits={"final": [{"name": "群攻", "count": 4}, {"name": "巡海游侠", "count": 1}]},
+                    ),
+                    SimpleNamespace(
+                        code="G22",
+                        title="【7持续伤害3奇兽花园】海瑟音dot",
+                        traits=["持续伤害", "治疗"],
+                        stage_traits={"final": [{"name": "持续伤害", "count": 7}, {"name": "治疗", "count": 2}]},
+                    ),
+                ]
+            )
+            with patch.object(engine, "get_machine", return_value=machine):
+                prompt = engine.build_llm_quest_prompt(guides=fake_guides)
+            self.assertNotIn("G22", prompt)
+            self.assertIn("无≥4治疗专属攻略", prompt)
+            self.assertIn("G9(4群攻):【1巡海游侠4群攻】核爆大黑塔", prompt)
+            self.assertNotIn("G6(2群攻)", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

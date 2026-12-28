@@ -303,11 +303,31 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             mem_txt = "、".join(f"{m.name}({m.cost}{pos_map.get(m.position, '')})" for m in spec.members)
             parts.append(f"成员:[{mem_txt}]")
         if has_guides:
-            matched = [g for g in guides.guides if t.trait in (getattr(g, "traits", None) or [])]
-            if matched:
-                preview = "、".join(f"{g.code}:{g.title}" for g in matched[:3])
-                more = f" 等共{len(matched)}篇" if len(matched) > 3 else ""
+            min_match = max(3, t.count - 2)
+            ranked: list[tuple[int, int, int, int, Any]] = []
+            for idx, g in enumerate(guides.guides):
+                final_traits = (getattr(g, "stage_traits", None) or {}).get("final") or []
+                if final_traits:
+                    cnt = 0
+                    for item in final_traits:
+                        if isinstance(item, dict) and item.get("name") == t.trait:
+                            cnt = max(cnt, int(item.get("count") or 0))
+                    if cnt >= min_match:
+                        in_title = 1 if t.trait in (getattr(g, "title", "") or "") else 0
+                        ranked.append((1 if cnt >= t.count else 0, cnt, in_title, -idx, g))
+                elif t.trait in (getattr(g, "traits", None) or []):
+                    in_title = 1 if t.trait in (getattr(g, "title", "") or "") else 0
+                    ranked.append((0, 0, in_title, -idx, g))
+            if ranked:
+                ranked.sort(reverse=True)
+                preview = "、".join(
+                    f"{g.code}({cnt}{t.trait}):{g.title}" if cnt > 0 else f"{g.code}:{g.title}"
+                    for _, cnt, _, _, g in ranked[:3]
+                )
+                more = f" 等共{len(ranked)}篇" if len(ranked) > 3 else ""
                 parts.append(f"攻略:[{preview}{more}]")
+            else:
+                parts.append(f"攻略:[无≥{min_match}{t.trait}专属攻略，勿硬套只顺带2人的攻略]")
         lines.append(" | ".join(parts))
 
     lines.extend(
@@ -323,8 +343,8 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
         lines.extend(
             [
                 "### 选定目标后必须选攻略并挂上",
-                "1. **先看开局发牌与首店（不刷新）定目标，再选攻略**：看到初始手牌和第一页商店（不刷新）选定目标羁绊后，立刻用该羁绊调用 `lookup(what=\"guides\", query=\"<目标羁绊>\")` 挑候选（若清单里只有 1 篇，直接 `lookup(what=\"guide\", query=\"Gxx\")` 看全文）。",
-                "2. **挂上攻略照着走**：选定最契合当前发牌/环境/星徽的一篇后，**在本次 `act` 的 `guide` 字段填入攻略编号（如 `\"G22\"`）**。挂上后每回合「当前状态」都会常驻显示该攻略的最终阵容、前中期过渡、站位和装备顺序，且 `roll` 会自动停在攻略缺卡上。",
+                "1. **先看开局发牌与首店（不刷新）定目标，再选攻略**：看到初始手牌和第一页商店（不刷新）选定目标羁绊后，立刻用该羁绊调用 `lookup(what=\"guides\", query=\"<目标羁绊>\")` 挑候选（若清单里只有 1 篇，直接 `lookup(what=\"guide\", query=\"Gxx\")` 看全文）。**所挂攻略的最终阵容该羁绊人数必须接近目标档位，不要硬套只顺带 2 人的无关攻略**（如无合适专属攻略，则直接按上方目标成员与挂件自行配队，不要为了挂攻略而跑偏）。",
+                "2. **挂上攻略照着走**：选定最契合当前发牌/环境/星徽的一篇后，**在本次 `act` 的 `guide` 字段填入攻略编号（如 `\"Gxx\"`）**。挂上后每回合「当前状态」都会常驻显示该攻略的最终阵容、前中期过渡、站位和装备顺序，且 `roll` 会自动停在攻略缺卡上。",
                 "3. **严格按已挂攻略配队**：优先凑齐攻略最终阵容里的核心卡与挂件，**商店里非攻略/非目标羁绊卡原则上不买**；**备战席上用不到的无关角色趁早卖掉换金币吃利息，不要等格子满了才被迫卖**；站位和装备尽量按攻略走；中途因发牌/血量需要切换目标时，先查新攻略再更新 `guide` 字段。",
             ]
         )

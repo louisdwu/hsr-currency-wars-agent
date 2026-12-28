@@ -421,6 +421,7 @@ class Runner:
         self.resume = resume           # 有未完成的对局时继续它;False 时先放弃并结算,再按设置开新局
         self.trait_quest_mode = bool(trait_quest)
         self._llm_want_abandon = False
+        self._prebattle_checked_node: str | None = None
         self.brain = brain
         self.trace = trace
         # 开拓者在商店、补给、角色详情里显示的是玩家自己取的名字,识别出来统一换成「开拓者」
@@ -2817,8 +2818,24 @@ class Runner:
             return self.finish(record, screen, actions, boxes, sig)
         self._marks = []
         ep = self.episode
+        prebattle_hold = False
+        if (self.trait_quest_mode and self._node and self._node != self._prebattle_checked_node
+                and any(a.type == "ready" for a in actions) and ep is not None):
+            self._prebattle_checked_node = self._node
+            actions = [a for a in actions if a.type != "ready"]
+            prebattle_hold = True
+            if ep.turns >= ep.max_turns:
+                ep.max_turns += 1
         result = self.prepare.run(actions, boxes, self._board, final=ep is not None and ep.turns >= ep.max_turns,
                                   progress=self._progress(record, actions))
+        if prebattle_hold:
+            result.ready = False
+            result.observe = True
+            result.results.append(
+                "战前配队复核（本节点仅暂缓出战 1 次）：请检查当前前台/后台每个角色是否符合本局目标羁绊与已挂攻略——"
+                "是否有无关打工卡（如非当前羁绊角色）占据前台/后台格子、备战席有无更合适的目标卡可换上、"
+                "站位/红点/星徽与双生存位是否合理；有可优化处请先调整，确认已是当前最优配置后再出战。"
+            )
         if any(a.type in ("refresh", "roll") for a in actions) and not self.prepare.shop:
             self._free_refresh = (None, None)
         self._action_times += result.timings

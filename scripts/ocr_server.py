@@ -85,9 +85,9 @@ def _run_ocr(state: _State, img: Image.Image, *, min_score: float, use_det: bool
     with state.lock:
         if state.backend == "rapidocr-cpu-v5":
             res = state.engine(arr, use_det=use_det, use_cls=False, use_rec=True)
-            boxes_raw = res.boxes
-            txts = res.txts or []
-            scores = res.scores or []
+            boxes_raw = getattr(res, "boxes", None)
+            txts = getattr(res, "txts", None) or []
+            scores = getattr(res, "scores", None) or []
         else:
             raw, _ = state.engine(arr, use_det=use_det, use_cls=False, use_rec=True)
             if not use_det:

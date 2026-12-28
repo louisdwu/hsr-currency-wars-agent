@@ -84,27 +84,73 @@ def gold_from_boxes(boxes, area: tuple[float, float, float, float] = GOLD_AREA) 
     return None
 
 
+def _strip_gold_text(raw: str) -> int | None:
+    text = (raw or "").strip().strip("|.,·一:;-_`'\" ")
+    return int(text) if re.fullmatch(r"\d{1,4}", text) else None
+
+
 def read_gold(image: Image.Image, ocr: Ocr) -> int | None:
-    """先按颜色找到金币图标,只识别它右边的数字。按钮底色有深有浅(商店开 / 关、有弹窗压暗),字色随之相反。"""
-    hsv = cv2.cvtColor(_crop(image, GOLD_AREA), cv2.COLOR_RGB2HSV)
+    """先按颜色找到金币图标,只识别它右边的数字。按钮底色有深有浅(商店开 / 关、有弹窗压暗),字色随之相反。
+    优先保留抗锯齿灰度并裁掉右侧按钮竖线后走 ocr.line(detect=False),失败再退回二值掩码。"""
+    raw = _crop(image, GOLD_AREA)
+    hsv = cv2.cvtColor(raw, cv2.COLOR_RGB2HSV)
     coin = ((hsv[..., 0] >= 12) & (hsv[..., 0] <= 35) & (hsv[..., 1] >= 150) & (hsv[..., 2] >= 70)).astype(np.uint8)
     n, _, stats, _ = cv2.connectedComponentsWithStats(coin)
     if n < 2:
         return None
     k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    if stats[k, cv2.CC_STAT_AREA] < 200:
+    min_area = 200 * (image.size[1] / 1080.0) ** 2
+    if stats[k, cv2.CC_STAT_AREA] < max(40.0, min_area):
         return None
-    right = stats[k, cv2.CC_STAT_LEFT] + stats[k, cv2.CC_STAT_WIDTH]
-    top, bottom = stats[k, cv2.CC_STAT_TOP], stats[k, cv2.CC_STAT_TOP] + stats[k, cv2.CC_STAT_HEIGHT]
-    d = hsv[top:bottom, right + 3:]
-    if d.shape[1] < 5:
+    right = int(stats[k, cv2.CC_STAT_LEFT] + stats[k, cv2.CC_STAT_WIDTH])
+    top, bottom = int(stats[k, cv2.CC_STAT_TOP]), int(stats[k, cv2.CC_STAT_TOP] + stats[k, cv2.CC_STAT_HEIGHT])
+    pad_x = max(2, int(round(3 * image.size[1] / 1080.0)))
+    d_hsv = hsv[top:bottom, right + pad_x:]
+    d_rgb = raw[top:bottom, right + pad_x:]
+    if d_hsv.shape[1] < 5:
         return None
-    if float(np.median(d[..., 2])) > 100:   # 浅底深字
-        mask = (d[..., 2] <= 90) & (d[..., 1] <= 90)
-    else:                                   # 深底白字
-        mask = (d[..., 2] >= 190) & (d[..., 1] <= 60)
-    text = _ocr_mask(ocr, mask.astype(np.uint8) * 255).replace("一", "").strip()
-    return int(text) if re.fullmatch(r"\d{1,3}", text) else None
+    bg_med = float(np.median(d_hsv[..., 2]))
+
+    # 1) 主路径：裁掉按钮右边框竖线 + 保留抗锯齿灰度(深底反相为白底黑字) + 行识别(use_det=False)
+    gray = cv2.cvtColor(d_rgb, cv2.COLOR_RGB2GRAY)
+    col_mean = gray.mean(axis=0)
+    col_std = gray.std(axis=0)
+    cut = len(col_mean)
+    if bg_med <= 100:
+        for c in range(len(col_mean) // 2, len(col_mean)):
+            if col_mean[c] > bg_med + 18 and col_std[c] < 35:
+                cut = c
+                break
+        inv = 255 - gray[:, :cut]
+    else:
+        for c in range(len(col_mean) // 2, len(col_mean)):
+            if col_mean[c] < bg_med - 40 and col_std[c] < 45:
+                cut = c
+                break
+        inv = gray[:, :cut]
+    if inv.shape[1] >= 5:
+        p_bg = float(np.median(inv))
+        fg = np.abs(inv.astype(np.int16) - p_bg) > 40
+        fys, fxs = np.nonzero(fg)
+        if len(fxs) > 5:
+            inv_t = inv[max(0, fys.min() - 2):min(inv.shape[0], fys.max() + 3),
+                        max(0, fxs.min() - 2):min(inv.shape[1], fxs.max() + 3)]
+        else:
+            inv_t = inv
+        up = cv2.resize(inv_t, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+        up = cv2.copyMakeBorder(up, 12, 12, 16, 16, cv2.BORDER_CONSTANT, value=int(p_bg))
+        if (val := _strip_gold_text(ocr.line(Image.fromarray(up).convert("RGB")))) is not None:
+            return val
+
+    # 2) 兜底：原二值掩码(先走行识别，再走检测识别)
+    if bg_med > 100:   # 浅底深字
+        mask = (d_hsv[..., 2] <= 90) & (d_hsv[..., 1] <= 90)
+    else:              # 深底白字
+        mask = (d_hsv[..., 2] >= 190) & (d_hsv[..., 1] <= 60)
+    mask_u8 = mask.astype(np.uint8) * 255
+    if (val := _strip_gold_text(_ocr_mask(ocr, mask_u8, detect=False))) is not None:
+        return val
+    return _strip_gold_text(_ocr_mask(ocr, mask_u8, detect=True))
 
 
 def read_level(image: Image.Image, ocr: Ocr) -> int | None:
@@ -213,6 +259,8 @@ def read_hud(image: Image.Image, boxes: list[TextBox], ocr: Ocr, node: str | Non
     hud.hp = read_hp(image, boxes, ocr)
     hud.deployed, hud.over = read_deployed(image, boxes, ocr)
     hud.gold = read_gold(image, ocr)
+    if hud.gold is None:
+        hud.gold = gold_from_boxes(boxes)
     hud.level = read_level(image, ocr)
     hud.exp = read_exp(boxes, hud.level)
     return hud

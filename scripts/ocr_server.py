@@ -52,8 +52,12 @@ class _State:
         self.total_ms = 0.0
 
 
-def _run_ocr(state: _State, img: Image.Image, *, min_score: float, use_det: bool) -> dict:
+def _run_ocr(state: _State, img: Image.Image, *, min_score: float, use_det: bool, max_side: int = 1920) -> dict:
     rgb = img.convert("RGB")
+    orig_w, orig_h = rgb.size
+    if max_side > 0 and use_det and max(orig_w, orig_h) > max_side:
+        scale = max_side / float(max(orig_w, orig_h))
+        rgb = rgb.resize((max(1, int(orig_w * scale)), max(1, int(orig_h * scale))), Image.BILINEAR)
     W, H = rgb.size
     arr = np.array(rgb)
     t0 = time.perf_counter()
@@ -76,6 +80,8 @@ def _run_ocr(state: _State, img: Image.Image, *, min_score: float, use_det: bool
     ms = (time.perf_counter() - t0) * 1000.0
     state.calls += 1
     state.total_ms += ms
+    size_tag = f"{orig_w}x{orig_h}->{W}x{H}" if (W, H) != (orig_w, orig_h) else f"{W}x{H}"
+    print(f"[ocr] {size_tag} det={int(use_det)} n={len(txts)} ms={ms:.1f}", flush=True)
 
     if not use_det:
         text = "".join(t for t, s in zip(txts, scores) if float(s) >= min_score).strip()
@@ -102,7 +108,7 @@ def _run_ocr(state: _State, img: Image.Image, *, min_score: float, use_det: bool
     return {"boxes": out, "ms": round(ms, 1)}
 
 
-def make_handler(state: _State):
+def make_handler(state: _State, *, max_side: int = 1920):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, payload: dict) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -132,7 +138,7 @@ def make_handler(state: _State):
             use_det = (self.headers.get("X-Use-Det") or "1") != "0"
             try:
                 img = Image.open(io.BytesIO(data))
-                res = _run_ocr(state, img, min_score=min_score, use_det=use_det)
+                res = _run_ocr(state, img, min_score=min_score, use_det=use_det, max_side=max_side)
                 self._send(200, res)
             except Exception as e:
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
@@ -147,10 +153,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="轻量 HTTP OCR 服务端")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8771)
+    ap.add_argument("--max-side", type=int, default=1920, help="det 模式下超过该边长的图像自动等比缩放（0 关闭）")
     args = ap.parse_args()
     state = _State()
-    srv = ThreadingHTTPServer((args.host, args.port), make_handler(state))
-    print(f"[ocr_server] ready on http://{args.host}:{args.port} backend={state.backend}", flush=True)
+    srv = ThreadingHTTPServer((args.host, args.port), make_handler(state, max_side=args.max_side))
+    print(f"[ocr_server] ready on http://{args.host}:{args.port} backend={state.backend} max_side={args.max_side}", flush=True)
     srv.serve_forever()
 
 

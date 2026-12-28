@@ -456,6 +456,7 @@ class Runner:
         self.prepare.roster = self._role_costs
         self.prepare.book = equipment
         self.prepare.positions = lambda: self._role_facts().positions
+        self.prepare.emblem_check = self._check_emblem_target
         self.prepare.guide_roles = lambda: (self._guide.final_names if self._guide is not None else set())
         self.prepare.trait_tiers = lambda trait, names: self._role_facts().tiers(trait, names)
         self._chimeras: dict[str, tuple[str, str]] = {}        # 这局读过详情的奇美拉:名字 →(效果, 连携效果)
@@ -1266,6 +1267,18 @@ class Runner:
             if not self.ledger.simple_items and self._facts.simple_items:
                 self.ledger.simple_items = set(self._facts.simple_items)
         return self._facts
+
+    def _check_emblem_target(self, item_name: str, role_name: str) -> str | None:
+        """星徽不能装给原本已有该羁绊的角色;返回拒绝原因,允许穿戴返回 None。"""
+        facts = self._role_facts()
+        trait = facts.emblems.get(item_name) or facts.emblems.get(re.sub(r"[·•・]", "·", item_name))
+        if not trait:
+            return None
+        key = re.sub(r"[·•・]", "·", role_name or "")
+        role_traits = facts.traits_of.get(key) or facts.traits_of.get(role_name) or []
+        if trait in role_traits:
+            return f"{role_name} 本身已有「{trait}」羁绊,不能再穿{item_name},请换其他没有该羁绊的角色"
+        return None
 
     def _role_costs(self) -> dict[str, set[int]]:
         """角色名 → 费用,从知识库读一次(判断商店里的二星卡:价格是费用的 3 倍)。"""

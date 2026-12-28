@@ -208,6 +208,7 @@ class PrepareExecutor:
         self.short_ok: str | None = None            # 已按模型的决定点了确认的节点(确认没点下去时主循环补点)
         self.roster: Callable[[], dict[str, set[int]]] | None = None   # 角色名 → 费用(Runner 给;roll 认牌、算二星)
         self.positions: Callable[[], dict[str, str]] | None = None     # 角色键 → 前台/后台/前后台(move 站错位置提醒)
+        self.emblem_check: Callable[[str, str], str | None] | None = None  # (装备名, 角色名) → 星徽不可穿戴原因
         self.guide_roles: Callable[[], set[str]] | None = None         # 已挂攻略的最终阵容角色名(roll 缺卡刹车用)
         # 模型给编号时看到的装备栏(Runner 每轮识别时给);程序自己合成、装备后跟着改。拿武装箱、卖掉带装备的角色、
         # 用拆装扳手都会把装备拿进或放回装备栏、整栏重排,模型的编号就不对了(2026-11-21 那局 1-9 把轮滑鞋误装给了花火)
@@ -1453,6 +1454,14 @@ class PrepareExecutor:
             out.results.append(f"{text}:{item.name or '这件'}是阿哈装备,只能交给阿哈(equip 的 zone 写 aha),不能给角色")
             out.observe = True
             return None, boxes
+        if a.type == "equip" and item.name and self.emblem_check is not None and occupied is not None:
+            who = occupied.get((a.zone, a.index - 1))
+            if who:
+                why_bad = self.emblem_check(item.name, who)
+                if why_bad:
+                    out.results.append(f"{text}:不能装备——{why_bad}")
+                    out.observe = True
+                    return None, boxes
         if a.type == "compose":
             self.device.drag(item.x, item.y, target.x, target.y, duration=0.6)
             self._park()

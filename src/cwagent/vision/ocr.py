@@ -196,12 +196,55 @@ def engine(device: str = "gpu", adapter: str | None = None) -> tuple[object, str
 
 
 class Ocr:
-    def __init__(self, min_score: float = 0.55, device: str | None = None, adapter: str | None = None):
-        """device / adapter 不给时按 configure() 设的(配置里的 ocr 段)。"""
+    def __init__(self, min_score: float = 0.55, device: str | None = None, adapter: str | None = None,
+                 remote_url: str | None = None, remote_timeout: float = 3.0):
+        """device / adapter 不给时按 configure() 设的(配置里的 ocr 段)。
+        remote_url(或环境变量 CWAGENT_OCR_REMOTE_URL):远程 OCR 服务地址(如 http://192.168.124.38:8771),
+        失败或超时会自动回退本机 CPU OCR,连续失败 3 次临时熔断 60s。"""
+        import os
+
         self.min_score = min_score
         self.device = device or _SETTINGS["device"]
         self.adapter = adapter if device else _SETTINGS["adapter"]
+        self.remote_url = (remote_url if remote_url is not None else os.environ.get("CWAGENT_OCR_REMOTE_URL", "")).strip().rstrip("/")
+        self.remote_timeout = float(remote_timeout)
+        self._remote_fails = 0
+        self._remote_skip_until = 0.0
         self._engine = None
+
+    def _post_remote(self, image: Image.Image, *, use_det: bool, min_score: float) -> dict | None:
+        if not self.remote_url:
+            return None
+        import io
+        import json
+        import time
+        import urllib.request
+
+        now = time.monotonic()
+        if now < self._remote_skip_until:
+            return None
+        buf = io.BytesIO()
+        image.convert("RGB").save(buf, format="JPEG", quality=90)
+        req = urllib.request.Request(
+            f"{self.remote_url}/ocr",
+            data=buf.getvalue(),
+            headers={
+                "Content-Type": "image/jpeg",
+                "X-Min-Score": str(min_score),
+                "X-Use-Det": "1" if use_det else "0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.remote_timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            self._remote_fails = 0
+            return data
+        except Exception:
+            self._remote_fails += 1
+            if self._remote_fails >= 3:
+                self._remote_skip_until = now + 60.0
+            return None
 
     def _get(self):
         if self._engine is None:
@@ -210,7 +253,9 @@ class Ocr:
 
     @property
     def backend(self) -> str:
-        """实际用的设备:「显卡:<名字>」或「CPU」(会先把引擎建好)。"""
+        """实际用的设备:「远程:<url>」「显卡:<名字>」或「CPU」。"""
+        if self.remote_url:
+            return f"远程:{self.remote_url}"
         self._get()
         return engine(self.device, self.adapter)[1]
 
@@ -219,11 +264,28 @@ class Ocr:
         img = image.convert("RGB")
         W, H = img.size
         ox = oy = 0.0
+        rw = rh = 1.0
         if region:
             x, y, w, h = region
             box = (round(x * W), round(y * H), round((x + w) * W), round((y + h) * H))
             img = img.crop(box)
             ox, oy = box[0] / W, box[1] / H
+            rw, rh = max(1, box[2] - box[0]) / W, max(1, box[3] - box[1]) / H
+        if self.remote_url:
+            remote = self._post_remote(img, use_det=True, min_score=self.min_score)
+            if remote is not None and isinstance(remote.get("boxes"), list):
+                return [
+                    TextBox(
+                        text=str(b["text"]).strip(),
+                        x=ox + float(b["x"]) * rw,
+                        y=oy + float(b["y"]) * rh,
+                        w=float(b["w"]) * rw,
+                        h=float(b["h"]) * rh,
+                        score=float(b["score"]),
+                    )
+                    for b in remote["boxes"]
+                    if float(b.get("score", 0.0)) >= self.min_score and str(b.get("text", "")).strip()
+                ]
         # 不做方向分类:游戏界面上没有倒着的字,分类器反而会把短数字判成倒置再翻过来认
         # (2026-11-18 那局「9/9」被认成「6/6」,3-4 到 3-7 上场人数一直报错)
         run = self._get()
@@ -244,11 +306,16 @@ class Ocr:
 
     def line(self, image: Image.Image, *, min_score: float = 0.9) -> str:
         """已定位的单行文字直接识别,避免检测器漏掉单个数字。"""
+        eff = max(self.min_score, min_score)
+        if self.remote_url:
+            remote = self._post_remote(image, use_det=False, min_score=eff)
+            if remote is not None and isinstance(remote.get("text"), str):
+                return remote["text"].strip()
         run = self._get()
         with _RUN:
             res = run(image.convert("RGB"), use_det=False, use_cls=False, use_rec=True)
         return "".join(text for text, score in zip(res.txts or [], res.scores or [], strict=False)
-                       if score >= max(self.min_score, min_score)).strip()
+                       if score >= eff).strip()
 
 
 def find(boxes: list[TextBox], pattern: str, *, region: tuple[float, float, float, float] | None = None) -> TextBox | None:

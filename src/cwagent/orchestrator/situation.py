@@ -178,7 +178,10 @@ def seats(board: list, deployed: str | None, front_slots: int = 4) -> str:
     text = f"前台 {front}/{front_slots}、后台 {back}"
     d = _deployed(deployed)
     if d:
-        text += f";上场 {d[0]}/{d[1]}" + (f",还空 {d[1] - d[0]} 个名额" if d[1] > d[0] else "")
+        if d[1] > d[0]:
+            text += f";上场 {d[0]}/{d[1]},还空 {d[1] - d[0]} 个名额"
+        else:
+            text += f";上场 {d[0]}/{d[1]}(已满,再上人需先下场/卖掉 1 人或升级)"
     return text
 
 
@@ -415,7 +418,7 @@ def render(*, board: list | None, hud, shop: list | None, two_star: set[int], fa
     parts = []
     eco = economy(hud.gold, hud.exp, free_refresh=free_refresh, free_refresh_stale=free_refresh_stale, final=final)
     if final:
-        parts.append("- 本局最后一个节点:这一场打完对局就结束,金币(含利息)、道具和备战席里的东西之后都用不上")
+        parts.append("- 本局最后一个节点:这一场打完对局就结束,金币(含利息)、道具和备战席里的东西之后都用不上——除保留光环/策略明确要求的金币上限外,其余金币请全部用来 D 牌/升星/买强卡提战力")
     if eco:
         parts.append("- 经济:" + eco)
     if board:

@@ -8,7 +8,7 @@
 |---|---|---|
 | **控制机 / 本机** | Linux（当前工作区） | `/home/louis/hsr-currency-wars-agent`（分支 `custom/rulebot`） |
 | **游戏机（5500U 核显）** | `admin@192.168.1.2` | 仓库：`C:\Games\hsr-currency-wars-agent`<br>API：`http://192.168.1.2:8770`<br>启动脚本：`run-server-bg.cmd`<br>任务进度：`data\trait_quest_state.json`<br>定时关游戏任务：`close_starrail.ps1`（默认每日 `03:30`） |
-| **主力机（AMD 显卡 + LLM）** | `louis@192.168.124.38` | EasyTier LLM：`http://192.168.27.3:18200`<br>LLM 启动：`D:\Documents\LLM\LLM.bat`<br>LLM 日志：`D:\Documents\LLM\kvmem-v0.20.poly2-tuned\build\tuned-service.log`<br>远程 OCR（可选）：`http://192.168.124.38:8771` |
+| **主力机（AMD 显卡 + LLM）** | `louis@192.168.124.38` | EasyTier LLM：`http://192.168.27.3:18200`<br>LLM 启动：`D:\Documents\LLM\LLM.bat`<br>LLM 日志：`D:\Documents\LLM\kvmem-v0.20.poly2-tuned\build\tuned-service.log`<br>远程 OCR（可选）：EasyTier `http://192.168.27.3:8771`（控制机可用 `http://192.168.124.38:8771`） |
 
 > **重要**：Windows 上需要接触游戏窗口或重启桌面进程（`cwagent serve`、`LLM.bat`、`dwm.exe`）的操作，不能在 SSH 会话里直接拉起，必须通过 **Session 1 计划任务**（`schtasks /Create ... /RL HIGHEST /IT /F` + `schtasks /Run`）启动。
 
@@ -31,14 +31,16 @@ curl -sS http://192.168.124.38:8771/health
 ```
 
 ### 2.2 游戏机启用远程 OCR
+> 实测游戏机（`192.168.1.2`）无法直接路由到主力机局域网 IP `192.168.124.38`，需使用主力机的 EasyTier IP **`192.168.27.3`**。
+
 在 `run-server-bg.cmd`（或启动 `cwagent serve` 的环境变量）中添加：
 
 ```bat
-set CWAGENT_OCR_REMOTE_URL=http://192.168.124.38:8771
+set CWAGENT_OCR_REMOTE_URL=http://192.168.27.3:8771
 ```
 
 - **自动兜底**：`src/cwagent/vision/ocr.py` 内置熔断机制。请求超时默认 `3.0s`，连续失败 3 次临时熔断 `60s` 并自动无缝回退本机 CPU OCR，不影响对局连续性。
-- **验证生效**：开局后查看 `runs/<run_id>/meta.json` 中的 `"ocr"` 字段应显示 `"远程:http://192.168.124.38:8771"`。
+- **验证生效**：开局后查看 `runs/<run_id>/meta.json` 中的 `"ocr"` 字段应显示 `"远程:http://192.168.27.3:8771"`。
 
 ## 3. 监控指标与阈值
 
@@ -61,7 +63,7 @@ set CWAGENT_OCR_REMOTE_URL=http://192.168.124.38:8771
 |---|---|---|---|
 | **对局与任务进度** | `GET /api/status` + `GET /api/trait-quest` | `all_done == true` / `error != null` / `paused == true` / 连续 2 次 `not_running` | `all_done` 收尾；异常排查后重启 `cwagent serve` 并 `POST /api/play/start`（`resume: true`） |
 | **卡死 / 死循环** | 日志尾部时间戳 + 动作指纹 | `> 480s` 无新日志，或连续 5 条相同非搜牌动作 | 唤醒排查 UI 遮挡、弹窗或断网 |
-| **游戏存活 & 断网** | `Get-Process StarRail` + `steps.jsonl` 最新 `screen` | 进程退出、连续 `reconnect`、掉回大世界 | 留图告警；若大世界可见入口则受控重入 |
+| **游戏存活 & 断网** | `Get-Process StarRail` + `steps.jsonl` 最新 `screen` | 进程退出、连续 `reconnect`、掉回大世界 | 若无人值守期间游戏机关键进程停止（如 `StarRail` 被 `close_starrail.ps1` 或手动关闭），连续 2 次确认后**将主力机挂起睡眠**并退出守护告警；其余断网/大世界异常留图告警 |
 | **CPU / 内存 / 温度** | `Get-Counter` CPU 与可用内存 + LHM（可选） | 可用内存 `< 1.5 GB` 或单步 OCR `> 15s` | 局间重启 `cwagent serve` 或确认远程 OCR 已启用 |
 | **定时任务冲突** | `schtasks /Query` 检查 `close_starrail.ps1` | 通宵挂机时段与 `03:30` 任务冲突 | 通宵前按需临时禁用，白天恢复 |
 
@@ -70,6 +72,7 @@ set CWAGENT_OCR_REMOTE_URL=http://192.168.124.38:8771
 1. **零 token 异常守护（唯一实例）**：
    - 运行 `watch_dual.py`（每 `45s` 只读巡检双端，启动时记录 `tuned-service.log` 基线行数以跳过重启前旧日志）。
    - 启动前先 `ps aux | grep watch_dual` 确认**不要重复开多个实例**。
+   - 若曾观测到 `StarRail` 正在运行，后续连续 2 次巡检发现 `StarRail` 已退出（如 `03:30` 定时关闭或人工关闭游戏），自动将主力机睡眠（`Suspend`）并退出守护。
    - 仅在异常或 `all_done == true` 时退出唤醒 agent。
 2. **每小时主动巡检（cron `0 * * * *`）**：
    - 读取游戏机 `/api/status`、`/api/trait-quest` 和最新 `report.md`，核对：开局是否保经济、是否按已挂攻略走、站位红点纠错、双生存位、昔涟/永动机、主角光环攻略优先、星徽穿戴失败、`3-7` 梭哈。

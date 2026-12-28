@@ -55,9 +55,17 @@ class TraitQuestConfig:
     # 动态换目标：1 位面拿到更高优先级未完成任务的星徽/概念股/专属策略时允许切换
     allow_dynamic_switch_plane1: bool = True
 
-    # 开局禁用条件（仅在 auto_restart 开启时生效；留空则不重开，尽量打完每局）
-    banned_companions: tuple[str, ...] = ()
-    banned_affixes: tuple[str, ...] = ()
+    # 开局禁用条件（仅在 auto_restart 开启时生效；可通过 data/trait_quest.yaml 覆盖）
+    banned_companions: tuple[str, ...] = ("绷带猫",)
+    banned_affixes: tuple[str, ...] = (
+        "融资危机",
+        "成长的烦恼",
+        "永久创伤",
+        "变宝为废",
+        "供不应求",
+        "开局不利",
+        "吸星魔王",
+    )
 
     # 经济与升级曲线（为了稳定找到 4/5 费成员并凑够 6~7 人口通关 A6-1）
     interest_gold_cap: int = 50

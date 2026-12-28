@@ -346,6 +346,18 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             "6. **战前配队复核**：每节点首次准备出战前，程序会暂缓出战 1 次提醒你复核当前配队——请重点检查前台/后台是否混入非目标羁绊的无关卡（如非本阵容的桂乃芬等打工卡浪费宝贵格子）、备战席有无更合适的目标/攻略卡可替换、站位红点及双生存位是否齐全，调整妥当或确认最优后再出战。",
         ]
     )
+    banned_aff = tuple(getattr(machine.cfg, "banned_affixes", ()) or ())
+    banned_comp = tuple(getattr(machine.cfg, "banned_companions", ()) or ())
+    if banned_aff or banned_comp:
+        ban_parts: list[str] = []
+        if banned_aff:
+            ban_parts.append(f"敌人词条含 [{'、'.join(banned_aff)}]")
+        if banned_comp:
+            ban_parts.append(f"奇遇伙伴含 [{'、'.join(banned_comp)}]")
+        lines.append(
+            f"7. **开局恶劣 debuff 直接重开**：进入位面 1（尤其 `1-1`~`1-3`）时，若读到{'或'.join(ban_parts)}，"
+            "直接调用 `{\"type\":\"key\",\"key\":\"escape\",\"reason\":\"开局恶劣 debuff，直接重开\"}` 放弃并结算重开，不要硬撑。"
+        )
     if has_guides:
         lines.extend(
             [

@@ -2053,6 +2053,12 @@ class Runner:
         if screen == "prepare" and self._llm_want_abandon:
             record["note"] = "trait_quest 自动重开:按 Escape 唤出中断确认框"
             return [Action(type="key", key="escape", reason=record["note"])]
+        if self._llm_want_abandon and screen not in ("quit_dialog", "settlement", "previous_run"):
+            # 遭遇/补给等选择界面按 Esc 唤不出中断框,先点右上角「返回备战界面」回到备战再放弃
+            back = find(boxes, "^返回备战界面$", region=(0.85, 0.0, 0.15, 0.12))
+            if back is not None:
+                record["note"] = "trait_quest 自动重开:选择界面 Esc 无效,先返回备战界面"
+                return [Action(type="click", x=float(back.x), y=float(back.y), reason=record["note"])]
         match screen:
             case "tap_continue":
                 # 提示文字的位置随界面变:奇遇伙伴的横幅提示在 y≈0.655,原来固定的 0.62 点不到,横幅一直挂着,

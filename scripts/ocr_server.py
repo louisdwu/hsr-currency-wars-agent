@@ -21,7 +21,28 @@ import numpy as np
 from PIL import Image
 
 
+def _disable_ort_spinning() -> None:
+    """关闭 onnxruntime 线程自旋等待，避免在大小核/高并发 CPU 上触发屏障空转。"""
+    try:
+        import onnxruntime as ort
+    except Exception:
+        return
+    if getattr(ort.SessionOptions, "_cw_nospin_patched", False):
+        return
+    orig_so = ort.SessionOptions
+
+    def _patched_so(*args, **kwargs):
+        so = orig_so(*args, **kwargs)
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        return so
+
+    _patched_so._cw_nospin_patched = True  # type: ignore[attr-defined]
+    ort.SessionOptions = _patched_so
+
+
 def _build_engine():
+    _disable_ort_spinning()
     try:
         from rapidocr import EngineType, LangDet, LangRec, ModelType, OCRVersion, RapidOCR
 

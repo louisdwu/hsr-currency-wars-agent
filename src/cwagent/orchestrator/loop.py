@@ -87,6 +87,7 @@ from .current import Current, Progress
 from .pending import PendingDecision
 from .prepare import (
     BENCH_FULL,
+    NOT_STARTED,
     REST,
     READY_DEFERRED,
     UNDERSTAFFED_CANCEL,
@@ -501,6 +502,7 @@ class Runner:
         self._result_page: str | None = None
         self._result_tries = 0
         self._same = 0       # 连续几步在同一界面、画面几乎没变且做的不是等待
+        self._ready_fail_streak = 0  # 连续点「出战」却没离开备战界面的次数
         self._marks: list[dict] = []  # 本步实际点击 / 拖拽的位置,给网页在截图上标出来
         self._stop: threading.Event | None = None              # 网页上的停止(战斗监视里也要随时能停)
         self._surveyed: str | None = None                      # 已经收集过节点的位面
@@ -2560,12 +2562,25 @@ class Runner:
             self.trace.write(record)
             return screen
         self._flush_battle()     # 结算页没认出来时,问模型之前也要把上一场写进经历
+        if screen == "prepare":
+            back = find(boxes, "^返回幕后茶歇$", region=(0.85, 0.0, 0.15, 0.12))
+            if back is not None:
+                # 茶歇后的残留界面会盖住「出战」按钮,直接 ready 只会一直停在备战页
+                self.log(f"[{n}] 检测到「返回幕后茶歇」,先点它回到茶歇流程")
+                self.device.click(float(back.x), float(back.y))
+                self.close_episode()
+                self._last_sig = sig
+                self.trace.write(record)
+                return screen
         key = self._key(screen, sig)
         if self.episode is not None and self.episode.key != key:
             self.close_episode(interrupted_by=screen)
         ep = self.episode
         if ep is not None and ep.turns >= ep.max_turns:
             if ep.screen == "prepare" and screen == "prepare":
+                if self._ready_fail_streak >= 5:
+                    self.log(f"[{n}] 连续 {self._ready_fail_streak} 次出战未离开备战界面,暂停等待处理")
+                    return self.finish(record, screen, [Action(type="pause", reason="连续多次点出战未离开备战界面")], boxes, sig)
                 if self._is_projector_farm():
                     # 硬保护：本模式禁止进入战斗；万一轮次保护被触发也只暂停，绝不强制出战
                     return self.finish(record, screen, [Action(type="pause", reason="projector_farm 禁止进入战斗，决策轮次达到保护上限已暂停")], boxes, sig)
@@ -2840,6 +2855,10 @@ class Runner:
                 ep.max_turns += 1
         result = self.prepare.run(actions, boxes, self._board, final=ep is not None and ep.turns >= ep.max_turns,
                                   progress=self._progress(record, actions))
+        if result.ready:
+            self._ready_fail_streak = 0
+        elif any(NOT_STARTED in r for r in result.results):
+            self._ready_fail_streak += 1
         if prebattle_hold:
             result.ready = False
             result.observe = True

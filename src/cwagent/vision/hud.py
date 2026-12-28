@@ -73,14 +73,20 @@ def _ocr_mask(ocr: Ocr, mask: np.ndarray, scale: int = 4, *, detect: bool = True
     return "".join(b.text for b in ocr(image)) if detect else ocr.line(image)
 
 
-def gold_from_boxes(boxes, area: tuple[float, float, float, float] = GOLD_AREA) -> int | None:
+def gold_from_boxes(boxes, area: tuple[float, float, float, float] = GOLD_AREA, *,
+                    last_gold: int | None = None) -> int | None:
     """优先复用整屏 OCR 的右下角金币数字，省掉单独一次金币裁剪 OCR。"""
     x, y, w, h = area
     inside = [b for b in boxes or [] if x <= b.x <= x + w and y <= b.y <= y + h]
     for b in inside:
         text = b.text.strip().lstrip("一").strip()
         if re.fullmatch(r"\d{1,4}", text):
-            return int(text)
+            val = int(text)
+            # 按钮边框/金币图标边缘偶发被整屏 OCR 误识成首位 1(如 31→131、54→154)
+            if (last_gold is not None and val >= 100 and str(val).startswith("1")
+                    and abs((val - 100) - last_gold) <= 35 and val - last_gold >= 70):
+                continue
+            return val
     return None
 
 
@@ -228,14 +234,21 @@ def read_deployed(image: Image.Image, boxes: list[TextBox], ocr: Ocr) -> tuple[s
     return value, over
 
 
-def read_hp(image: Image.Image, boxes: list[TextBox], ocr: Ocr) -> int | None:
+def read_hp(image: Image.Image, boxes: list[TextBox], ocr: Ocr, *, last_hp: int | None = None) -> int | None:
     hp = find(boxes, r"^\d{1,3}$", region=(0.73, 0.045, 0.05, 0.05))   # 顶部爱心图标后的数字
-    if hp and int(hp.text) <= 150:
-        return int(hp.text)
+    box_hp = int(hp.text) if hp and int(hp.text) <= 150 else None
+    suspicious = (box_hp is None
+                  or box_hp < 20
+                  or (last_hp is not None and abs(box_hp - last_hp) >= 35))
+    if not suspicious:
+        return box_hp
     if _shop_open(boxes):
-        return None
+        return box_hp
     text = re.sub(r"\D", "", read_crop(image, ocr, HP_AREA))
-    return int(text) if text and len(text) <= 3 and int(text) <= 150 else None
+    crop_hp = int(text) if text and len(text) <= 3 and int(text) <= 150 else None
+    if crop_hp is not None:
+        return crop_hp
+    return box_hp
 
 
 def read_exp(boxes: list[TextBox], level: int | None) -> str | None:
@@ -254,13 +267,14 @@ def read_exp(boxes: list[TextBox], level: int | None) -> str | None:
     return None
 
 
-def read_hud(image: Image.Image, boxes: list[TextBox], ocr: Ocr, node: str | None = None) -> Hud:
+def read_hud(image: Image.Image, boxes: list[TextBox], ocr: Ocr, node: str | None = None, *,
+             last_hp: int | None = None, last_gold: int | None = None) -> Hud:
     hud = Hud(node=node)
-    hud.hp = read_hp(image, boxes, ocr)
+    hud.hp = read_hp(image, boxes, ocr, last_hp=last_hp)
     hud.deployed, hud.over = read_deployed(image, boxes, ocr)
     hud.gold = read_gold(image, ocr)
     if hud.gold is None:
-        hud.gold = gold_from_boxes(boxes)
+        hud.gold = gold_from_boxes(boxes, last_gold=last_gold)
     hud.level = read_level(image, ocr)
     hud.exp = read_exp(boxes, hud.level)
     return hud

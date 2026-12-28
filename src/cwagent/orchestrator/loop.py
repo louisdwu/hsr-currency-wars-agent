@@ -88,6 +88,7 @@ from .pending import PendingDecision
 from .prepare import (
     BENCH_FULL,
     NOT_STARTED,
+    NOT_STARTED_FULL,
     REST,
     READY_DEFERRED,
     UNDERSTAFFED_CANCEL,
@@ -1086,7 +1087,9 @@ class Runner:
 
     def perceive(self, image, boxes: list[TextBox], node: str | None) -> tuple[str, dict, list[str]]:
         """备战界面:读数字、阵容和商店。返回(给模型的文字, 记进记录的结构, 认出的角色名)。"""
-        hud = read_hud(image, boxes, self.ocr, node=node)
+        last_hp = self._hud_seen[1] if self._hud_seen else None
+        last_gold = self._last_hud.gold if self._last_hud is not None else None
+        hud = read_hud(image, boxes, self.ocr, node=node, last_hp=last_hp, last_gold=last_gold)
         # 商店展开时生命值和上场人数被挡住:用商店收起时读到的(上场人数在上下场、出售后由程序跟着改)
         seen_node, seen_hp = self._hud_seen
         if hud.hp is None and seen_node == node:
@@ -1310,7 +1313,9 @@ class Runner:
 
     def _remember_hud(self, image, boxes: list[TextBox]) -> None:
         """商店收起时读一次生命值和上场人数,商店展开后(被挡住)沿用。"""
-        hud = read_hud(image, boxes, self.ocr, node=self._node)
+        last_hp = self._hud_seen[1] if self._hud_seen else None
+        last_gold = self._last_hud.gold if self._last_hud is not None else None
+        hud = read_hud(image, boxes, self.ocr, node=self._node, last_hp=last_hp, last_gold=last_gold)
         if hud.hp is not None:
             self._hud_seen = (self._node, hud.hp)
         if hud.deployed:
@@ -2582,6 +2587,9 @@ class Runner:
         if self.episode is not None and self.episode.key != key:
             self.close_episode(interrupted_by=screen)
         ep = self.episode
+        if screen == "prepare" and self._ready_fail_streak >= 8:
+            self.log(f"[{n}] 连续 {self._ready_fail_streak} 次出战未离开备战界面,暂停等待处理")
+            return self.finish(record, screen, [Action(type="pause", reason="连续多次点出战未离开备战界面")], boxes, sig)
         if ep is not None and ep.turns >= ep.max_turns:
             if ep.screen == "prepare" and screen == "prepare":
                 if self._ready_fail_streak >= 5:
@@ -2863,7 +2871,7 @@ class Runner:
                                   progress=self._progress(record, actions))
         if result.ready:
             self._ready_fail_streak = 0
-        elif any(NOT_STARTED in r for r in result.results):
+        elif not prebattle_hold and any(NOT_STARTED in r or NOT_STARTED_FULL in r or READY_DEFERRED in r for r in result.results):
             self._ready_fail_streak += 1
         if prebattle_hold:
             result.ready = False

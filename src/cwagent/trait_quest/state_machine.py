@@ -1646,9 +1646,14 @@ class TraitQuestStateMachine:
         if sell_int is not None:
             return {"actions": [sell_int]}
 
-        # 9) 记录出战前各任务实时人数（兜底校验）
-        for t in self._unfinished():
+        # 9) 记录出战前各任务实时人数（兜底校验）；最终首领未达成任何未完成任务时直接重开
+        unfinished = self._unfinished()
+        for t in unfinished:
             self.ctx.last_ready_counts[t.trait] = self._board_trait_count(view, t.trait)
+        if view.node == "3-7" and unfinished and not any(
+            self.ctx.last_ready_counts.get(t.trait, 0) >= t.count for t in unfinished
+        ):
+            return self._request_restart(view, "3-7 最终首领未达成任何未完成任务目标")
         return {"actions": [{"type": "ready", "reason": f"出战（目标 {target.trait} {cur_trait_cnt}/{target.count}）"}]}
 
     # ── 通用弹窗与默认界面 ──────────────────────────────────────────────────

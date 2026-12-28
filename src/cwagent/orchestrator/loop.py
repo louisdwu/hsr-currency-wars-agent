@@ -414,10 +414,13 @@ class Runner:
                  difficulty: str = "A8-1", portraits: Portraits | None = None, prepare_turns: int = 8,
                  settle: bool = True, equipment: EquipmentBook | None = None, guides: GuideAdvisor | None = None,
                  trailblazer: str = "", guide: Guide | None = None,
-                 on_memories_injected: Callable[[list[str]], None] | None = None, resume: bool = True):
+                 on_memories_injected: Callable[[list[str]], None] | None = None, resume: bool = True,
+                 trait_quest: bool = False):
         self.device = device
         self.difficulty = difficulty
         self.resume = resume           # 有未完成的对局时继续它;False 时先放弃并结算,再按设置开新局
+        self.trait_quest_mode = bool(trait_quest)
+        self._llm_want_abandon = False
         self.brain = brain
         self.trace = trace
         # 开拓者在商店、补给、角色详情里显示的是玩家自己取的名字,识别出来统一换成「开拓者」
@@ -851,6 +854,9 @@ class Runner:
             self.device.scroll(x, y, a.notches or -3)
             self._marks.append({"type": "scroll", "x": x, "y": y})
         elif a.type == "key":
+            if (self.trait_quest_mode and (a.key or "").lower() == "escape"
+                    and ("重开" in (a.reason or "") or "放弃" in (a.reason or "") or self._node == "3-7")):
+                self._llm_want_abandon = True
             self.device.key(a.key)
         elif a.type == "wait":
             self._sleep(min(a.seconds or 3, 60))
@@ -2166,6 +2172,13 @@ class Runner:
                 return [Action(type="pause", reason="无法确认结算后续页面,保留当前页面")]
             case "quit_dialog":
                 # jade_farm / trait_quest 主动重开时直接点「放弃并结算」；其余情况按误按 Esc 关掉
+                if self._llm_want_abandon:
+                    self._llm_want_abandon = False
+                    btn = find(boxes, ABANDON)
+                    record["note"] = "trait_quest(LLM) 主动重开:点击放弃并结算"
+                    if btn is not None:
+                        return [Action(type="click", x=float(btn.x), y=float(btn.y), reason=record["note"])]
+                    return [Action(type="click_text", text="放弃并结算", reason=record["note"])]
                 if self._is_trait_quest():
                     from ..trait_quest.engine import mark_abandoned as tq_mark_abandoned, wants_abandon as tq_wants_abandon
 

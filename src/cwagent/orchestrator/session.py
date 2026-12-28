@@ -123,7 +123,7 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                     prepare_turns=cfg.agent.max_tactical_calls_per_stage, equipment=load_equipment(),
                     guides=guides, trailblazer=cfg.agent.trailblazer_name, guide=assigned,
                     on_memories_injected=memory_store.mark_injected if memory_store is not None else None,
-                    resume=cfg.agent.resume)
+                    resume=cfg.agent.resume, trait_quest=trait_quest)
     trace.meta(profile=endpoint.name, model=endpoint.model, effort=endpoint.reasoning_effort,
                session_id=endpoint.session_id, ocr=ocr.backend,
                difficulty=cfg.agent.difficulty, roles={k: v.name for k, v in eps.items() if k != "default"},

@@ -945,6 +945,22 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertIn("无≥4治疗专属攻略", prompt)
             self.assertIn("G9(4群攻):【1巡海游侠4群攻】核爆大黑塔", prompt)
             self.assertNotIn("G6(2群攻)", prompt)
+            self.assertIn("3-7 最终首领未达标直接重开", prompt)
+
+    def test_final_boss_3_7_without_quest_met_restarts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = self._make_sm(tmp, targets=(QuestTarget("连击", 6),), lock_target="连击")
+            v = _msg(
+                "## 当前界面\n"
+                "程序判断的界面类型:prepare\n"
+                "节点 3-7,小队生命 60,金币 0,等级 8,经验 0/40,上场 2/8\n"
+                "- 前台:1号 那刻夏 2星(1费、前台) (0.410,0.451);2号 灵砂 1星(1费、前后台) (0.470,0.451)\n"
+                "- 备战席:1号(空) (0.229,0.845)\n"
+            )
+            _, args = sm.decide(v)
+            self.assertTrue(sm.ctx.want_restart)
+            self.assertEqual(args["actions"][0]["type"], "key")
+            self.assertEqual(args["actions"][0]["key"], "escape")
 
 
 if __name__ == "__main__":

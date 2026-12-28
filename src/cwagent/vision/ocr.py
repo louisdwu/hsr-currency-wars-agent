@@ -197,7 +197,7 @@ def engine(device: str = "gpu", adapter: str | None = None) -> tuple[object, str
 
 class Ocr:
     def __init__(self, min_score: float = 0.55, device: str | None = None, adapter: str | None = None,
-                 remote_url: str | None = None, remote_timeout: float = 3.0):
+                 remote_url: str | None = None, remote_timeout: float = 5.0):
         """device / adapter 不给时按 configure() 设的(配置里的 ocr 段)。
         remote_url(或环境变量 CWAGENT_OCR_REMOTE_URL):远程 OCR 服务地址(如 http://192.168.124.38:8771),
         失败或超时会自动回退本机 CPU OCR,连续失败 3 次临时熔断 60s。"""

@@ -165,6 +165,12 @@ def create_app(*, config_store: ConfigStore | None = None, knowledge_path: Path 
     dist = web_dist or paths.web_dist()
     sync_job = Job("knowledge-sync")
     runs = RunStore(runs_dir or paths.runs_dir())
+    try:
+        from ..orchestrator.cleanup import maybe_cleanup_daily
+
+        maybe_cleanup_daily(runs.root)
+    except Exception:  # noqa: BLE001 - 清理失败不影响服务启动
+        pass
     agents = AgentBook(agents_file or paths.data_dir() / "external_agents.json")
     player = PlayController(store, runs, device_factory, agents=agents)
     prefs = StartPrefs(prefs_file or paths.data_dir() / "start_prefs.json")

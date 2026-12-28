@@ -19,7 +19,7 @@ from ..llm.external import EXTERNAL
 from ..memory import MemoryStore
 from ..vision.board import Portraits
 from ..vision.ocr import Ocr
-from . import play_lock
+from . import cleanup, play_lock
 from .loop import Runner, RunOptions, Trace
 
 
@@ -114,6 +114,10 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
             )
     # 目录名只留字母数字和 . - _(档案名可能带空格,对局记录接口不认)
     run_dir = paths.runs_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}_{re.sub(r'[^\w.-]+', '-', endpoint.name)}"
+    try:
+        cleanup.maybe_cleanup_daily(paths.runs_dir(), exclude=run_dir, log=log)
+    except Exception:  # noqa: BLE001 - 清理失败不影响开局
+        pass
     trace = Trace(run_dir)
     (run_dir / "system.md").write_text(endpoint.with_prompt(brain.system), encoding="utf-8")
     book = CompanionBook()

@@ -94,8 +94,11 @@ set CWAGENT_OCR_REMOTE_URL=http://192.168.27.3:8771
    ```bash
    curl -sS -X POST http://192.168.1.2:8770/api/play/start \
      -H "Content-Type: application/json" \
-     -d '{"model":"kvmem-polystrata-qwen4","effort":"low","difficulty":"A6-1","rounds":999,"trait_quest":true,"resume":true}'
+     -d '{"model":"kvmem-polystrata-qwen4","effort":"medium","difficulty":"A6-1","rounds":999,"trait_quest":true,"resume":true}'
    ```
+   - 模型档案推荐参数：
+     - **`qwen4 35B A3B UD-IQ4_XS`（本地 16K 显存预算）**：`compact_context: true`、`vision_mode: "auto"`、`effort: "medium"`（`low` 仅用于快速冒烟测试，常规对局不要压到 `low`）。
+     - **`Gemini Helium`（云端多模态大上下文）**：`compact_context: false`、`vision_mode: "always"`、`effort: "medium"` 或 `"high"`（直接看原图与完整技能/攻略统计，降低 OCR 误读影响）。
 4. 确认无重复 `watch_dual.py` 后启动唯一守护进程，并按需设置每小时巡检计划。
 
 ## 6. 禁止操作（安全边界）

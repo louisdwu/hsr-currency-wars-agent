@@ -962,6 +962,37 @@ class TraitQuestStateMachineTests(unittest.TestCase):
             self.assertEqual(args["actions"][0]["type"], "key")
             self.assertEqual(args["actions"][0]["key"], "escape")
 
+    def test_llm_quest_prompt_thinking_budget_by_compact_mode(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            machine = self._make_sm(tmp, targets=(QuestTarget("连击", 6),))
+            with patch.object(engine, "get_machine", return_value=machine):
+                prompt_full = engine.build_llm_quest_prompt(compact=False, vision_mode="always")
+                prompt_compact = engine.build_llm_quest_prompt(compact=True, vision_mode="auto")
+            self.assertNotIn("≤120 字", prompt_full)
+            self.assertNotIn("≤120 字", prompt_compact)
+            self.assertIn("关键节点", prompt_full)
+            self.assertIn("先简短核算经济/利息", prompt_compact)
+
+    def test_vision_policy_auto_cues(self) -> None:
+        from cwagent.orchestrator.vision_policy import should_send_image
+
+        # 常规备战且无异常 -> auto 不发图，always 必发图
+        self.assertFalse(
+            should_send_image("auto", screen="prepare", text="前台: 1号 那刻夏 2星", results=["买到 刻律德菈"])
+        )
+        self.assertTrue(
+            should_send_image("always", screen="prepare", text="前台: 1号 那刻夏 2星", results=["买到 刻律德菈"])
+        )
+        # OCR 异常文案或动作没生效 -> auto 自动补图
+        self.assertTrue(
+            should_send_image("auto", screen="prepare", text="备战席: 1号 没读出", results=[])
+        )
+        self.assertTrue(
+            should_send_image("auto", screen="prepare", text="商店: 1号 佩拉", results=["refresh 没生效"])
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

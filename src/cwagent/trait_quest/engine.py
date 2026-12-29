@@ -382,10 +382,13 @@ def build_llm_quest_prompt(*, compact: bool = False, vision_mode: str = "always"
             "### 调用与输出节奏",
             "- 尽量把独立的 `buy` / `sell` / `move` / `compose` / `equip` 合并到一次 `act`（用名字操作不受装备栏重排影响）。",
             "- **同组 `actions` 里 `mark` 只能写在第一项**；后续要点击按钮（如「确认」）一律用 `{\"type\":\"click_text\",\"text\":\"确认\"}`。",
-            "- **思考与 `analysis` 保持精炼（≤120 字直给结论与依据）**，`reason` 写短句，不复述已知面板数字。",
-            "- 上表已给出目标成员、星徽配方与核心装，勿重复 `lookup trait`；锁死目标后把当前目标、所挂攻略编号和差谁记进 `run_notes`。",
         ]
     )
+    if compact:
+        lines.append("- **思考与输出节奏**：先简短核算经济/利息、血量、核心卡与站位再决策；`analysis` 保持精炼直给结论与依据，`reason` 写短句，不复述已知面板数字。")
+    else:
+        lines.append("- **思考与输出节奏**：关键节点（升人口、D 牌、转阵、止损、光环/星徽分配）先权衡经济、血量与阵容上限再给操作；`analysis` 写清判断依据与取舍，`reason` 简明。")
+    lines.append("- 上表已给出目标成员、星徽配方与核心装，勿重复 `lookup trait`；锁死目标后把当前目标、所挂攻略编号和差谁记进 `run_notes`。")
     if compact:
         lines.append("- **精简上下文已开启**：`条目说明` 默认仅列费用/站位/定位/羁绊以控制显存预算；确需看某张关键卡技能数值时再按需调用 `lookup role`。")
     if vision_mode in ("auto", "off"):

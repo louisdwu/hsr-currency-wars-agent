@@ -168,6 +168,7 @@ class AgentSettings(BaseModel):
     trailblazer_name: str = ""   # 开拓者在游戏里显示的名字(玩家自己取的;商店、补给、角色详情里显示的是它)
     use_guides: bool = True
     use_memories: bool = True
+    prebattle_check: bool = True   # LLM 每节点首次准备出战前暂缓 1 次做配队复核(纯规则脚本自动跳过)
     # 不含单独那一轮出战(2026-12-06 统计 6 局打到三位面的 127 个备战回合:非免费轮次均值 2.30、p90=4、p95=5、复杂首领备战 6 轮;
     # 留 2~3 轮余量给连合装备和 D 牌中途停下,同时仍能拦住卡死循环)
     max_tactical_calls_per_stage: int = Field(default=8, ge=1, le=20)

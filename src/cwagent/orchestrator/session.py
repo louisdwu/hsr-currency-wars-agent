@@ -81,13 +81,28 @@ def find_guide(key: str, guides: GuideAdvisor | None = None) -> Guide:
     return g
 
 
+def optimize_system_for_profile(system: str, *, compact: bool = False, vision_mode: str = "always") -> str:
+    """按模型档案的 compact_context / vision_mode 调整系统提示词（所有 LLM 模式通用）。"""
+    out = system
+    if compact and "## 规则卡" in out:
+        compact_path = paths.root() / "src" / "cwagent" / "brain" / "prompts" / "compact_rules.md"
+        if compact_path.exists():
+            compact_rules = compact_path.read_text(encoding="utf-8").strip()
+            if compact_rules:
+                head, _ = out.split("## 规则卡", 1)
+                out = f"{head.rstrip()}\n\n## 规则卡\n\n{compact_rules}"
+    if vision_mode in ("auto", "off"):
+        out = out.replace("每轮附当前截图。", "常规回合仅发客户端识别后的结构化文字，异常或主动 `recheck`/`zoom` 时才附截图。")
+        out = out.replace("截图是一手事实,程序识别只是帮你少看几眼。", "客户端对固定 UI 的识别结果为准；若出现「认不出」会先尝试点开重识别。")
+    return out
+
+
 def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Effort | None = None,
                  guide: str | None = None, trait_quest: bool = False, log=print) -> tuple[Runner, Path]:
     eps = endpoints(cfg, model, effort)
     endpoint = eps["default"]
-    is_llm_trait_quest = bool(
-        trait_quest and endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest")
-    )
+    is_llm = endpoint.format not in ("external", "rulebot", "jade_farm", "projector_farm", "trait_quest")
+    is_llm_trait_quest = bool(trait_quest and is_llm)
     enable_memories = cfg.agent.use_memories or is_llm_trait_quest
     memory_store = MemoryStore() if enable_memories else None
     memories = [m for m, _ in memory_store.all()] if memory_store is not None else []
@@ -95,11 +110,11 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
     assigned = find_guide(guide, guides) if guide else None
     index = NameIndex(paths.knowledge_db(), guide_stats=cfg.agent.use_guides)
     brain = ScreenAgent(eps, index, memories, load_rules(paths.root() / "knowledge" / "rules.md"), guides, assigned)
+    compact = bool(getattr(endpoint, "compact_context", False))
+    vision_mode = str(getattr(endpoint, "vision_mode", "always") or "always")
     if is_llm_trait_quest:
         from ..trait_quest.engine import build_llm_quest_prompt, optimize_system_for_trait_quest
 
-        compact = bool(getattr(endpoint, "compact_context", False))
-        vision_mode = str(getattr(endpoint, "vision_mode", "always") or "always")
         quest_prompt = build_llm_quest_prompt(compact=compact, vision_mode=vision_mode, guides=guides)
         if quest_prompt:
             brain.system = optimize_system_for_trait_quest(
@@ -112,6 +127,8 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                 compact=compact,
                 vision_mode=vision_mode,
             )
+    elif is_llm:
+        brain.system = optimize_system_for_profile(brain.system, compact=compact, vision_mode=vision_mode)
     # 目录名只留字母数字和 . - _(档案名可能带空格,对局记录接口不认)
     run_dir = paths.runs_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}_{re.sub(r'[^\w.-]+', '-', endpoint.name)}"
     try:
@@ -127,7 +144,8 @@ def build_runner(cfg: AppConfig, device, *, model: str | None = None, effort: Ef
                     prepare_turns=cfg.agent.max_tactical_calls_per_stage, equipment=load_equipment(),
                     guides=guides, trailblazer=cfg.agent.trailblazer_name, guide=assigned,
                     on_memories_injected=memory_store.mark_injected if memory_store is not None else None,
-                    resume=cfg.agent.resume, trait_quest=trait_quest)
+                    resume=cfg.agent.resume, trait_quest=trait_quest,
+                    prebattle_check=cfg.agent.prebattle_check)
     trace.meta(profile=endpoint.name, model=endpoint.model, effort=endpoint.reasoning_effort,
                session_id=endpoint.session_id, ocr=ocr.backend,
                difficulty=cfg.agent.difficulty, roles={k: v.name for k, v in eps.items() if k != "default"},

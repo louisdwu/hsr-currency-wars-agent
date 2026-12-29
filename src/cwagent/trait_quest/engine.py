@@ -261,8 +261,8 @@ def mark_abandoned() -> None:
 
 
 def load_compact_rules() -> str:
-    """加载面向 16K 显存预算本地模型的高密度精简规则卡。"""
-    p = Path(__file__).parent / "compact_rules.md"
+    """加载面向 16K 显存预算本地模型的高密度精简规则卡（与通用 LLM 模式共用）。"""
+    p = Path(__file__).resolve().parent.parent / "brain" / "prompts" / "compact_rules.md"
     return p.read_text(encoding="utf-8").strip() if p.exists() else ""
 
 
